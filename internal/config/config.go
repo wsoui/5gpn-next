@@ -585,6 +585,22 @@ func Load(path string) (*Config, error) {
 			}
 		}
 	}
+	// Older hand-written and installer configs can omit required domestic
+	// rule sets. Keep them even when a custom rule-set list is present: the
+	// built-in post rules always reference both sets for safe egress switching.
+	defaults := Default().RuleSets
+	for _, required := range defaults {
+		found := false
+		for _, configured := range c.RuleSets {
+			if configured.Name == required.Name {
+				found = true
+				break
+			}
+		}
+		if !found {
+			c.RuleSets = append(c.RuleSets, required)
+		}
+	}
 
 	c.Rules = stripBuiltin(c.Rules)
 	// 迁移：旧版本无节点安装时 final 写成悬空的 "proxy"（无目标出口名），

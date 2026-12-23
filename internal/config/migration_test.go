@@ -118,3 +118,49 @@ func TestLoadIgnoresRetiredPanelToken(t *testing.T) {
 		t.Fatalf("retired panel.token leaked into marshal: %s", out)
 	}
 }
+
+func TestLoadBackfillsRequiredDomesticRuleSets(t *testing.T) {
+	for _, rulesets := range []string{`[]`, `null`} {
+		t.Run(rulesets, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.json")
+			raw := `{"gateway":{"listen":":20443","cert_file":"/cert.pem","key_file":"/key.pem"},"egress":[{"name":"DIRECT","type":"direct"}],"rulesets":` + rulesets + `,"final":"direct","dns":{"enabled":false}}`
+			if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := Load(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := map[string]RuleSetConfig{}
+			for _, rs := range cfg.RuleSets {
+				got[rs.Name] = rs
+			}
+			for _, name := range []string{"cn-domain", "geoip:cn"} {
+				if rs, ok := got[name]; !ok || rs.URL == "" {
+					t.Errorf("required ruleset %q was not backfilled: %+v", name, rs)
+				}
+			}
+		})
+	}
+}
+
+func TestLoadBackfillPreservesCustomRuleSets(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	raw := `{"gateway":{"listen":":20443","cert_file":"/cert.pem","key_file":"/key.pem"},"egress":[{"name":"DIRECT","type":"direct"}],"rulesets":[{"name":"custom","kind":"domain","url":"https://example.com/list"}],"final":"direct","dns":{"enabled":false}}`
+	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]RuleSetConfig{}
+	for _, rs := range cfg.RuleSets {
+		got[rs.Name] = rs
+	}
+	for _, name := range []string{"custom", "cn-domain", "geoip:cn"} {
+		if _, ok := got[name]; !ok {
+			t.Errorf("ruleset %q missing after backfill", name)
+		}
+	}
+}
