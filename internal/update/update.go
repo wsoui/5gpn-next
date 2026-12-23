@@ -27,7 +27,7 @@ import (
 )
 
 const (
-	repo       = "w0ven/5gpn-next"
+	repo       = "wsoui/5gpn-next"
 	binPath    = "/usr/local/bin/5gpnd"
 	stateDir   = "/var/lib/5gpn-next"
 	backupDir  = stateDir + "/versions"

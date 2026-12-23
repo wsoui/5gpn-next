@@ -1,7 +1,7 @@
 #!/bin/bash
 # 5gpn-NEXT 一键安装
 #
-#   curl -fsSL https://raw.githubusercontent.com/w0ven/5gpn-next/main/install.sh | sudo bash
+#   curl -fsSL https://raw.githubusercontent.com/wsoui/5gpn-next/main/install.sh | sudo bash
 #
 # 非交互安装（所有变量可预置）：
 #   sudo FGPN_DOMAIN=gw.example.com \
@@ -17,7 +17,7 @@
 # Release 二进制必须通过 SHA256SUMS 校验后才会落地。
 set -euo pipefail
 
-REPO="w0ven/5gpn-next"
+REPO="wsoui/5gpn-next"
 MIHOMO_VER="v1.19.29"
 CLIENT_CIDR="${FGPN_CLIENT_CIDR:-172.22.0.0/16}"
 LISTEN_PORT="${FGPN_PORT:-20443}"
@@ -473,52 +473,34 @@ step "配置出口"
 HAS_NODE=0
 FINAL="direct"
 
-if [ -n "$NODE" ]; then
-  umask 077
-  printf '%s\n' "$NODE" > "$CFGDIR/node.link"
-  chmod 600 "$CFGDIR/node.link"
-
-  if [ ! -x /usr/local/bin/mihomo ]; then
-    dim "下载 mihomo $MIHOMO_VER..."
-    tmpm=$(mktemp -d)
-    curl -fsSL --max-time 180 \
-      "https://github.com/MetaCubeX/mihomo/releases/download/${MIHOMO_VER}/mihomo-linux-${GOARCH}-${MIHOMO_VER}.gz" \
-      -o "$tmpm/m.gz" || die "mihomo 下载失败"
-    gunzip -c "$tmpm/m.gz" > /usr/local/bin/mihomo
-    chmod 755 /usr/local/bin/mihomo
-    rm -rf "$tmpm"
-  fi
-  ok "mihomo $(/usr/local/bin/mihomo -v 2>&1 | sed -n '1p' | awk '{print $3}')"
-
-  # 与运行期添加的出口完全一致：模板实例 mihomo-5gpn@<出口名>，配置放
-  # /var/lib/mihomo-5gpn/<出口名>。旧版的独立 mihomo-5gpn.service 删除出口时
-  # 不会被停掉，再加新节点会复用同一端口，流量悄悄继续走旧节点。
-  install -d -m 750 /var/lib/mihomo-5gpn /var/lib/mihomo-5gpn/node
-
-  /usr/local/bin/5gpnd node-config \
-    -link "$CFGDIR/node.link" \
-    -out /var/lib/mihomo-5gpn/node/config.yaml \
-    -socks 7891 || die "节点链接解析失败，请检查格式"
-  chmod 600 /var/lib/mihomo-5gpn/node/config.yaml
-
-  /usr/local/bin/mihomo -t -d /var/lib/mihomo-5gpn/node -f /var/lib/mihomo-5gpn/node/config.yaml >/dev/null 2>&1 \
-    || die "mihomo 配置校验失败"
-
-  if [ -f /etc/systemd/system/mihomo-5gpn.service ]; then
-    systemctl disable --now mihomo-5gpn.service >/dev/null 2>&1 || true
-    rm -f /etc/systemd/system/mihomo-5gpn.service
-  fi
-
-  cat > /etc/systemd/system/mihomo-5gpn@.service <<'EOF'
+# Mihomo 与模板必须在没有初始节点时也预装。运行中的 fivegpn 进程只写自己的
+# 配置目录，并通过 polkit 管理固定模板实例，不创建 transient unit。
+if [ ! -x /usr/local/bin/mihomo ]; then
+  dim "下载 mihomo $MIHOMO_VER..."
+  tmpm=$(mktemp -d)
+  curl -fsSL --max-time 180 \
+    "https://github.com/MetaCubeX/mihomo/releases/download/${MIHOMO_VER}/mihomo-linux-${GOARCH}-${MIHOMO_VER}.gz" \
+    -o "$tmpm/m.gz" || die "mihomo 下载失败"
+  gunzip -c "$tmpm/m.gz" > /usr/local/bin/mihomo
+  chmod 755 /usr/local/bin/mihomo
+  rm -rf "$tmpm"
+fi
+id fivegpn >/dev/null 2>&1 || die "运行账号 fivegpn 不存在，无法配置 mihomo 出口"
+install -d -o fivegpn -g fivegpn -m 750 /var/lib/mihomo-5gpn
+if [ -f /etc/systemd/system/mihomo-5gpn.service ]; then
+  systemctl disable --now mihomo-5gpn.service >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/mihomo-5gpn.service
+fi
+cat > /etc/systemd/system/mihomo-5gpn@.service <<'EOF'
 [Unit]
 Description=mihomo egress %i for 5gpn-next
 After=network-online.target
 Wants=network-online.target
-StartLimitBurst=10
-StartLimitIntervalSec=60
 
 [Service]
 Type=simple
+User=fivegpn
+Group=fivegpn
 ExecStart=/usr/local/bin/mihomo -d /var/lib/mihomo-5gpn/%i -f /var/lib/mihomo-5gpn/%i/config.yaml
 Restart=on-failure
 RestartSec=3s
@@ -546,7 +528,88 @@ LimitNOFILE=65535
 [Install]
 WantedBy=multi-user.target
 EOF
-  systemctl daemon-reload
+chmod 644 /etc/systemd/system/mihomo-5gpn@.service
+
+# 自动更新 root helper：限定更新目录、版本备份、服务名和 helper 自身调用。
+cat > /usr/local/libexec/5gpn-update-helper <<'EOF'
+#!/bin/sh
+set -eu
+[ "$#" -eq 7 ] || exit 2
+mode=$1; src=$2; fallback=$3; from=$4; to=$5; staging=$6; marker=$7
+[ "$marker" = "--transaction" ] || exit 2
+case "$mode" in schedule|execute) ;; *) exit 2 ;; esac
+case "$src" in /var/lib/5gpn-next/update-*/5gpnd-linux-*) ;; *) exit 2 ;; esac
+case "$fallback" in /var/lib/5gpn-next/versions/5gpnd-*) ;; *) exit 2 ;; esac
+case "$staging" in /var/lib/5gpn-next/update-*) ;; *) exit 2 ;; esac
+for tag in "$from" "$to"; do printf '%s' "$tag" | grep -Eq '^[A-Za-z0-9._-]+$' || exit 2; done
+case "$src:$fallback:$staging" in *..*) exit 2 ;; esac
+if [ "$mode" = schedule ]; then
+  unit="5gpn-next-update-$(date +%s%N)"
+  exec /bin/systemd-run --quiet --collect --no-block --unit="$unit" --property=Type=oneshot \
+    /usr/local/libexec/5gpn-update-helper execute "$src" "$fallback" "$from" "$to" "$staging" --transaction
+fi
+sleep 5
+install_one() { install -m 0755 "$1" /usr/local/bin/5gpnd.new && mv -f /usr/local/bin/5gpnd.new /usr/local/bin/5gpnd; }
+version_ok() { [ "$(/usr/local/bin/5gpnd version 2>/dev/null)" = "5gpn-next $1" ]; }
+write_result() { printf '{"status":"%s","from":"%s","to":"%s","at":%s}\n' "$1" "$from" "$to" "$(date +%s)" > /var/lib/5gpn-next/last-update-result.json; chmod 600 /var/lib/5gpn-next/last-update-result.json; }
+if ! install_one "$src"; then write_result install_failed; rm -rf "$staging"; exit 1; fi
+systemctl restart 5gpn-next-preview.service >/dev/null 2>&1 || true
+sleep 5
+if systemctl is-active --quiet 5gpn-next-preview.service && version_ok "$to"; then write_result success; rm -rf "$staging"; exit 0; fi
+if install_one "$fallback"; then systemctl restart 5gpn-next-preview.service >/dev/null 2>&1 || true; sleep 5; if systemctl is-active --quiet 5gpn-next-preview.service && version_ok "$from"; then write_result rolled_back; rm -rf "$staging"; exit 1; fi; fi
+write_result rollback_failed
+rm -rf "$staging"
+exit 2
+EOF
+chmod 755 /usr/local/libexec/5gpn-update-helper
+cat > /etc/sudoers.d/5gpn-update <<'EOF'
+fivegpn ALL=(root) NOPASSWD: /usr/local/libexec/5gpn-update-helper
+EOF
+chmod 440 /etc/sudoers.d/5gpn-update
+visudo -cf /etc/sudoers.d/5gpn-update >/dev/null || die "更新 helper sudoers 规则校验失败"
+
+cat > /usr/local/libexec/mihomo-5gpn-helper <<'EOF'
+#!/bin/sh
+set -eu
+[ "$#" -eq 2 ] || exit 2
+operation=$1; unit=$2
+case "$unit" in mihomo-5gpn@*.service) ;; *) exit 2 ;; esac
+instance=${unit#mihomo-5gpn@}; instance=${instance%.service}
+printf '%s' "$instance" | grep -Eq '^[A-Za-z0-9_-]+$' || exit 2
+case "$operation" in
+  enable-start) exec /bin/systemctl enable --now "$unit" ;;
+  disable-stop) exec /bin/systemctl disable --now "$unit" ;;
+  try-restart) exec /bin/systemctl try-restart "$unit" ;;
+  *) exit 2 ;;
+esac
+EOF
+chmod 755 /usr/local/libexec/mihomo-5gpn-helper
+cat > /etc/sudoers.d/5gpn-mihomo <<'EOF'
+fivegpn ALL=(root) NOPASSWD: /usr/local/libexec/mihomo-5gpn-helper enable-start mihomo-5gpn@*.service
+fivegpn ALL=(root) NOPASSWD: /usr/local/libexec/mihomo-5gpn-helper disable-stop mihomo-5gpn@*.service
+fivegpn ALL=(root) NOPASSWD: /usr/local/libexec/mihomo-5gpn-helper try-restart mihomo-5gpn@*.service
+EOF
+chmod 440 /etc/sudoers.d/5gpn-mihomo
+visudo -cf /etc/sudoers.d/5gpn-mihomo >/dev/null || die "sudoers 规则校验失败"
+systemctl daemon-reload
+
+if [ -n "$NODE" ]; then
+  umask 077
+  printf '%s\n' "$NODE" > "$CFGDIR/node.link"
+  chmod 600 "$CFGDIR/node.link"
+
+  ok "mihomo $(/usr/local/bin/mihomo -v 2>&1 | sed -n '1p' | awk '{print $3}')"
+
+  /usr/local/bin/5gpnd node-config \
+    -link "$CFGDIR/node.link" \
+    -out /var/lib/mihomo-5gpn/node/config.yaml \
+    -socks 7891 || die "节点链接解析失败，请检查格式"
+  chmod 600 /var/lib/mihomo-5gpn/node/config.yaml
+  chown fivegpn:fivegpn /var/lib/mihomo-5gpn/node/config.yaml
+
+  /usr/local/bin/mihomo -t -d /var/lib/mihomo-5gpn/node -f /var/lib/mihomo-5gpn/node/config.yaml >/dev/null 2>&1 \
+    || die "mihomo 配置校验失败"
+
   systemctl enable --now mihomo-5gpn@node.service >/dev/null 2>&1
   sleep 2
   systemctl is-active --quiet mihomo-5gpn@node.service || die "mihomo 启动失败：journalctl -u mihomo-5gpn@node -n 30"

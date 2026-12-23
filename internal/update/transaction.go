@@ -3,9 +3,7 @@ package update
 import (
 	"context"
 	"fmt"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 )
@@ -24,20 +22,11 @@ func scheduleTransaction(ctx context.Context, src, fallback, from, to, staging s
 	}
 	from = sanitizeTag(from)
 	to = sanitizeTag(to)
-	scriptPath := filepath.Join(staging, "transaction.sh")
-	script := transactionScript(src, fallback, from, to, staging)
-	if err := os.WriteFile(scriptPath, []byte(script), 0o700); err != nil {
-		return err
-	}
-
-	unit := fmt.Sprintf("5gpn-next-update-%d", time.Now().UnixNano())
 	c, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(c, "systemd-run",
-		"--quiet", "--collect", "--no-block",
-		"--unit="+unit,
-		"--property=Type=oneshot",
-		"/bin/bash", scriptPath).CombinedOutput()
+	out, err := exec.CommandContext(c, "/usr/bin/sudo", "-n",
+		"/usr/local/libexec/5gpn-update-helper", "schedule",
+		src, fallback, from, to, staging, "--transaction").CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("启动独立更新事务失败: %v: %s", err, strings.TrimSpace(string(out)))
 	}

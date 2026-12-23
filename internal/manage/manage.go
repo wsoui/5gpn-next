@@ -293,6 +293,9 @@ func (m *Manager) AddEgress(name, link string) (string, error) {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return "", err
 	}
+	if err := os.Chmod(dir, 0o750); err != nil {
+		return "", err
+	}
 	yaml, err := n.MihomoConfig(port)
 	if err != nil {
 		return "", err
@@ -300,10 +303,10 @@ func (m *Manager) AddEgress(name, link string) (string, error) {
 	if err := os.WriteFile(dir+"/config.yaml", []byte(yaml), 0o600); err != nil {
 		return "", err
 	}
-	if err := ensureMihomoUnit(); err != nil {
+	if err := os.Chmod(dir+"/config.yaml", 0o600); err != nil {
 		return "", err
 	}
-	if err := systemctl("enable", "--now", "mihomo-5gpn@"+name+".service"); err != nil {
+	if err := manageMihomoUnit("enable-start", "mihomo-5gpn@"+name+".service"); err != nil {
 		_ = os.RemoveAll(dir)
 		return "", fmt.Errorf("启动出口服务失败: %w", err)
 	}
@@ -313,7 +316,7 @@ func (m *Manager) AddEgress(name, link string) (string, error) {
 	// 一旦切换到坏出口，手机侧全部国外流量当场失联。
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
 	if err := verifyEgress(addr, 12*time.Second); err != nil {
-		_ = systemctl("disable", "--now", "mihomo-5gpn@"+name+".service")
+		_ = manageMihomoUnit("disable-stop", "mihomo-5gpn@"+name+".service")
 		_ = os.RemoveAll(dir)
 		return "", fmt.Errorf("出口联通性验证失败，已回滚：%v\n\n"+
 			"节点可能不可用或凭据错误，可在服务器执行\n"+
@@ -395,34 +398,24 @@ func displayOf(e config.EgressConfig) string {
 	return e.Name
 }
 
-// ensureMihomo 确保 mihomo 二进制存在；缺失时从官方发布下载安装。
-// 写 /usr/local 在沙箱内只读，走 systemd-run 由 PID 1 在沙箱外完成。
+// ensureMihomo checks that the installer provisioned a working, system-owned
+// mihomo binary. Runtime code must not download binaries or ask systemd for
+// transient root services: the main service is sandboxed and has no polkit
+// authority to perform those operations.
 func ensureMihomo() error {
-	if _, err := os.Stat("/usr/local/bin/mihomo"); err == nil {
-		return nil
-	}
-	arch := runtime.GOARCH
-	if arch != "amd64" && arch != "arm64" {
-		return fmt.Errorf("不支持的架构 %s", arch)
-	}
-	ver := "v1.19.29"
-	url := fmt.Sprintf(
-		"https://github.com/MetaCubeX/mihomo/releases/download/%s/mihomo-linux-%s-%s.gz",
-		ver, arch, ver)
-	script := fmt.Sprintf(
-		"curl -fsSL --max-time 180 %q | gunzip > /usr/local/bin/mihomo.new && "+
-			"chmod 755 /usr/local/bin/mihomo.new && "+
-			"/usr/local/bin/mihomo.new -v >/dev/null 2>&1 && "+
-			"mv -f /usr/local/bin/mihomo.new /usr/local/bin/mihomo", url)
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, "systemd-run",
-		"--quiet", "--wait", "--collect",
-		"--property=Type=oneshot",
-		"--description=5gpn-next 安装 mihomo",
-		"/bin/sh", "-c", script).CombinedOutput()
+	path := mihomoBinaryPath
+	st, err := os.Stat(path)
 	if err != nil {
-		return fmt.Errorf("下载安装失败: %v: %s", err, strings.TrimSpace(string(out)))
+		if os.IsNotExist(err) {
+			return fmt.Errorf("mihomo 未预装；请以 root 重新运行 5gpn-next 安装器")
+		}
+		return fmt.Errorf("检查 mihomo 失败: %w", err)
+	}
+	if !st.Mode().IsRegular() || st.Mode().Perm()&0o111 == 0 {
+		return fmt.Errorf("mihomo 不可执行或不是普通文件: %s", path)
+	}
+	if st.Mode().Perm()&0o022 != 0 {
+		return fmt.Errorf("mihomo 权限不安全（组或其他用户可写）: %s", path)
 	}
 	return nil
 }
@@ -1208,61 +1201,9 @@ func (m *Manager) saveAndReloadLocked() error {
 // 必须位于 /var/lib：主服务 ProtectSystem=full 下 /etc 只读。
 var egressDir = "/var/lib/mihomo-5gpn"
 
-const mihomoUnitPath = "/etc/systemd/system/mihomo-5gpn@.service"
-
-const mihomoUnitContent = `[Unit]
-Description=mihomo egress %i for 5gpn-next
-After=network-online.target
-Wants=network-online.target
-StartLimitBurst=10
-StartLimitIntervalSec=60
-
-[Service]
-Type=simple
-ExecStart=/usr/local/bin/mihomo -d /var/lib/mihomo-5gpn/%i -f /var/lib/mihomo-5gpn/%i/config.yaml
-Restart=on-failure
-RestartSec=3s
-NoNewPrivileges=true
-ProtectSystem=full
-ProtectHome=true
-PrivateTmp=true
-PrivateDevices=true
-ProtectClock=true
-ProtectHostname=true
-ProtectKernelTunables=true
-ProtectKernelModules=true
-ProtectKernelLogs=true
-ProtectControlGroups=true
-LockPersonality=true
-RestrictRealtime=true
-RestrictSUIDSGID=true
-SystemCallArchitectures=native
-MemoryDenyWriteExecute=true
-UMask=0077
-ReadWritePaths=/var/lib/mihomo-5gpn
-MemoryMax=192M
-LimitNOFILE=65535
-
-[Install]
-WantedBy=multi-user.target
-`
-
-// ensureMihomoUnit 确保模板单元存在且为当前版本内容。
-// 旧版本模板引用 /etc/mihomo-5gpn/%i，需要覆盖迁移。
-func ensureMihomoUnit() error {
-	if b, err := os.ReadFile(mihomoUnitPath); err == nil && string(b) == mihomoUnitContent {
-		return nil
-	}
-	if err := writeFileMaybeSandboxed(mihomoUnitPath, []byte(mihomoUnitContent), 0o644); err != nil {
-		return fmt.Errorf("写入 mihomo 模板单元失败: %w", err)
-	}
-	return systemctl("daemon-reload")
-}
-
-// writeFileMaybeSandboxed 写文件；沙箱内 /etc 只读时由 PID 1 在沙箱外代写。
-func writeFileMaybeSandboxed(path string, data []byte, mode os.FileMode) error {
-	return config.WriteFileSandboxSafe(path, data, mode)
-}
+// mihomoBinaryPath is provisioned by the root-owned installer, never by the
+// sandboxed service process.
+var mihomoBinaryPath = "/usr/local/bin/mihomo"
 
 // 旧版安装脚本创建的独立出口单元（非模板实例）。
 const (
@@ -1306,14 +1247,7 @@ func freeLocalPort(start int) (int, error) {
 // stopUnit 停用并关闭单元。systemctl 报错但单元确实不在运行时视为成功
 // （例如实例从未启用过）；仍在运行则必须报错，不能假装已删除。
 func stopUnit(unit string) error {
-	err := systemctl("disable", "--now", unit)
-	if err == nil {
-		return nil
-	}
-	if systemctl("is-active", "--quiet", unit) != nil {
-		return nil
-	}
-	return err
+	return manageMihomoUnit("disable-stop", unit)
 }
 
 // StripMihomoController 去掉旧版生成的 mihomo 配置里的控制接口、补齐落地私网
@@ -1356,7 +1290,7 @@ func (m *Manager) StripMihomoController() []string {
 			log.Printf("更新 %s 的安全配置失败: %v", path, err)
 			return
 		}
-		if err := systemctl("try-restart", unit); err != nil {
+		if err := manageMihomoUnit("try-restart", unit); err != nil {
 			log.Printf("重启 %s 失败: %v", unit, err)
 			return
 		}
@@ -1373,6 +1307,16 @@ func (m *Manager) StripMihomoController() []string {
 		}, legacyMihomoUnit)
 	}
 	return restarted
+}
+
+var manageMihomoUnit = func(operation, unit string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "/usr/bin/sudo", "-n", "/usr/local/libexec/mihomo-5gpn-helper", operation, unit).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("mihomo helper %s %s: %v: %s", operation, unit, err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 var systemctl = func(args ...string) error {

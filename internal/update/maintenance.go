@@ -104,6 +104,9 @@ func pruneVersions(dir string, keep int) error {
 		keep = 0
 	}
 	var errs []string
+	if keep >= len(versions) {
+		return nil
+	}
 	for _, v := range versions[keep:] {
 		if err := os.Remove(filepath.Join(dir, v.name)); err != nil && !os.IsNotExist(err) {
 			errs = append(errs, err.Error())
