@@ -1312,7 +1312,11 @@ func (m *Manager) StripMihomoController() []string {
 var manageMihomoUnit = func(operation, unit string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "/usr/bin/sudo.ws", "-n", "/usr/local/libexec/mihomo-5gpn-helper", operation, unit).CombinedOutput()
+	bin := "/usr/bin/sudo"
+	if st, err := os.Stat("/usr/bin/sudo.ws"); err == nil && st.Mode().IsRegular() && st.Mode().Perm()&0o111 != 0 {
+		bin = "/usr/bin/sudo.ws"
+	}
+	out, err := exec.CommandContext(ctx, bin, "-n", "/usr/local/libexec/mihomo-5gpn-helper", operation, unit).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("mihomo helper %s %s: %v: %s", operation, unit, err, strings.TrimSpace(string(out)))
 	}

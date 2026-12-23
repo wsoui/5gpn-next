@@ -3,6 +3,7 @@ package update
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -24,7 +25,11 @@ func scheduleTransaction(ctx context.Context, src, fallback, from, to, staging s
 	to = sanitizeTag(to)
 	c, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(c, "/usr/bin/sudo.ws", "-n",
+	bin := "/usr/bin/sudo"
+	if st, statErr := os.Stat("/usr/bin/sudo.ws"); statErr == nil && st.Mode().IsRegular() && st.Mode().Perm()&0o111 != 0 {
+		bin = "/usr/bin/sudo.ws"
+	}
+	out, err := exec.CommandContext(c, bin, "-n",
 		"/usr/local/libexec/5gpn-update-helper", "schedule",
 		src, fallback, from, to, staging, "--transaction").CombinedOutput()
 	if err != nil {
