@@ -600,7 +600,7 @@ cat > /etc/systemd/system/5gpn-next-preview.service.d/50-helper-privilege.conf <
 [Service]
 NoNewPrivileges=false
 RestrictSUIDSGID=false
-CapabilityBoundingSet=CAP_NET_BIND_SERVICE CAP_SETUID
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE CAP_SETUID CAP_SETGID
 EOF
 systemctl daemon-reload
 
