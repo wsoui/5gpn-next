@@ -76,6 +76,10 @@ func (n *Node) mihomoProxy() (string, error) {
 		w("    cipher: %s\n", yamlStr(n.Cipher))
 		w("    password: %s\n", yamlStr(n.Password))
 
+	case "anytls":
+		w("    password: %s\n", yamlStr(n.Password))
+		n.writeTLSCommon(w)
+
 	case "vless":
 		w("    uuid: %s\n", yamlStr(n.UUID))
 		w("    tls: %t\n", n.TLS)

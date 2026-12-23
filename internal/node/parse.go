@@ -18,7 +18,7 @@ import (
 // Node 是一个出口节点。
 type Node struct {
 	Name   string
-	Type   string // ss / vless / vmess / trojan / hysteria2 / tuic / socks5 / http
+	Type   string // ss / anytls / vless / vmess / trojan / hysteria2 / tuic / socks5 / http
 	Server string
 	Port   int
 
@@ -62,6 +62,8 @@ func Parse(raw string) (*Node, error) {
 	switch scheme {
 	case "ss":
 		n, err = parseSS(s)
+	case "anytls":
+		n, err = parseAnyTLS(s)
 	case "vless":
 		n, err = parseVLESS(s)
 	case "trojan":
@@ -198,6 +200,37 @@ func parseSS(raw string) (*Node, error) {
 	// plugin 等参数暂不支持，明确报错优于静默丢弃
 	if q, _ := url.ParseQuery(query); q.Get("plugin") != "" {
 		return nil, fmt.Errorf("ss plugin=%q 暂不支持，请手写 mihomo 配置", q.Get("plugin"))
+	}
+	return n, nil
+}
+
+// parseAnyTLS parses the anytls URI form: anytls://password@host:port? sni=... .
+// AnyTLS uses the password as its sole credential; mihomo handles the
+// transport and TLS handshake after this node is rendered.
+func parseAnyTLS(raw string) (*Node, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return nil, fmt.Errorf("anytls 链接解析失败: %w", err)
+	}
+	port, _ := strconv.Atoi(u.Port())
+	if port == 0 {
+		port = 443
+	}
+	password, _ := url.QueryUnescape(u.User.Username())
+	q := u.Query()
+	n := &Node{
+		Name:           frag(u),
+		Type:           "anytls",
+		Server:         u.Hostname(),
+		Port:           port,
+		Password:       password,
+		TLS:            true,
+		UDP:            true,
+		SNI:            firstNonEmpty(q.Get("sni"), q.Get("serverName"), u.Hostname()),
+		SkipCertVerify: q.Get("insecure") == "1" || q.Get("allowInsecure") == "1",
+	}
+	if password == "" {
+		return nil, fmt.Errorf("anytls 链接缺少密码")
 	}
 	return n, nil
 }

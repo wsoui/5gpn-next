@@ -40,6 +40,28 @@ func TestParseSSPluginRejected(t *testing.T) {
 	}
 }
 
+func TestParseAnyTLS(t *testing.T) {
+	n, err := Parse("anytls://secret@example.test:443?sni=edge.example&insecure=1#anytls-demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n.Type != "anytls" || n.Password != "secret" || n.Server != "example.test" || n.Port != 443 {
+		t.Fatalf("anytls endpoint: %+v", n)
+	}
+	if n.SNI != "edge.example" || !n.SkipCertVerify || !n.UDP {
+		t.Fatalf("anytls TLS options: %+v", n)
+	}
+	yaml, err := n.MihomoConfig(7891)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`type: anytls`, `password: "secret"`, `servername: "edge.example"`, `skip-cert-verify: true`} {
+		if !strings.Contains(yaml, want) {
+			t.Fatalf("mihomo config missing %q:\n%s", want, yaml)
+		}
+	}
+}
+
 func TestParseVLESS(t *testing.T) {
 	raw := "vless://11111111-1111-1111-1111-111111111111@example.test:443?type=ws&security=tls&sni=example.test&path=/vless&host=example.test#vless-demo"
 	n, err := Parse(raw)

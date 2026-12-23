@@ -322,7 +322,7 @@ fi
 
 echo
 dim "落地节点：外网流量的出口。留空则由本机直出（被墙目标将无法访问）。"
-dim "支持 ss:// vmess:// vless:// trojan:// hysteria2:// 等 mihomo 可解析的链接。"
+dim "支持 anytls:// ss:// vmess:// vless:// trojan:// hysteria2:// 等 mihomo 可解析的链接。"
 NODE=$(FGPN_NODE="${FGPN_NODE:-}" ask FGPN_NODE "落地节点链接（可留空）")
 
 echo

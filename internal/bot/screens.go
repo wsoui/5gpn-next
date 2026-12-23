@@ -361,7 +361,7 @@ func (b *Bot) doTestEgress(ctx context.Context, v view, name string) {
 func (b *Bot) doEgressAdd(ctx context.Context, v view, name, link string) {
 	if !strings.Contains(link, "://") {
 		b.ask(ctx, v, "egress_add_link|"+name, head("egress", "添加出口", "2 / 2")+"粘贴节点分享链接。", "egress",
-			"这不像分享链接，请粘贴完整的 <code>ss://</code> <code>vless://</code> 等链接")
+			"这不像分享链接，请粘贴完整的 <code>anytls://</code>、<code>ss://</code>、<code>vless://</code> 等链接")
 		return
 	}
 	before := map[string]bool{}

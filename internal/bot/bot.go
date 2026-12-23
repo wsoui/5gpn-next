@@ -827,7 +827,7 @@ func (b *Bot) handleInput(ctx context.Context, v view, action, text string) {
 		}
 		b.ask(ctx, v, "egress_add_link|"+text, head("egress", "添加出口", "2 / 2")+
 			fmt.Sprintf("名称　<b>%s</b>\n\n粘贴节点分享链接。\n", esc(text))+
-			"<i>支持 ss · vless · vmess · trojan · hysteria2 · tuic · socks5 · http</i>", "egress")
+			"<i>支持 anytls · ss · vless · vmess · trojan · hysteria2 · tuic · socks5 · http</i>", "egress")
 
 	case "rule_add":
 		msg, err := b.Manager.AddRule(text)
