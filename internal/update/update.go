@@ -458,6 +458,16 @@ func Newer(a, b string) bool {
 	if sa != "" && sb == "" {
 		return false
 	}
+	// Build metadata (introduced by '+') identifies a downstream build of the
+	// same release and does not affect SemVer precedence. Without this, a local
+	// suffix such as '+wsoui.<sha>' sorts after the upstream release and causes
+	// the update checker to offer the same release again.
+	if i := strings.IndexByte(sa, '+'); i >= 0 {
+		sa = sa[:i]
+	}
+	if i := strings.IndexByte(sb, '+'); i >= 0 {
+		sb = sb[:i]
+	}
 	return sa > sb
 }
 

@@ -416,8 +416,16 @@ else
   curl -fsSL "https://github.com/${REPO}/archive/refs/heads/main.tar.gz" | tar -xz -C "$tmp" --strip-components=1
   SRC_SHA=$(curl -fsS --max-time 20 "https://api.github.com/repos/${REPO}/commits/main" 2>/dev/null \
             | sed -n 's/.*"sha": *"\([a-f0-9]\{7\}\).*/\1/p' | head -1)
-  SRC_VER="dev"
-  [ -n "$SRC_SHA" ] && SRC_VER="dev-${SRC_SHA}"
+  SRC_VER="0.0.0-dev"
+  if [ -n "$SRC_SHA" ]; then
+    LATEST_TAG=$(curl -fsS --max-time 20 "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null \
+                | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)
+    if [ -n "$LATEST_TAG" ]; then
+      SRC_VER="${LATEST_TAG}+build.${SRC_SHA}"
+    else
+      SRC_VER="0.0.0-dev.${SRC_SHA}"
+    fi
+  fi
   ( cd "$tmp" && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${SRC_VER}" -o /usr/local/bin/5gpnd ./cmd/5gpnd )
   chmod 755 /usr/local/bin/5gpnd
   rm -rf "$tmp"

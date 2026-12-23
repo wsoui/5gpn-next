@@ -67,3 +67,17 @@ func TestVersionsSortSemantically(t *testing.T) {
 		}
 	}
 }
+
+func TestReleaseBuildMetadataDoesNotMakeSameReleaseNewer(t *testing.T) {
+	for _, tc := range []struct{ candidate, current string }{
+		{"v0.13.38-anytls", "v0.13.38-anytls+build.41ed949"},
+		{"v0.13.38-anytls+other", "v0.13.38-anytls+build.41ed949"},
+	} {
+		if Newer(tc.candidate, tc.current) {
+			t.Errorf("Newer(%q, %q)=true, same release build metadata must not affect precedence", tc.candidate, tc.current)
+		}
+	}
+	if !Newer("v0.13.39", "v0.13.38-anytls+build.41ed949") {
+		t.Fatal("a genuinely newer release should still compare newer")
+	}
+}
