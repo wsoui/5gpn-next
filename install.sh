@@ -591,6 +591,15 @@ fivegpn ALL=(root) NOPASSWD: /usr/local/libexec/mihomo-5gpn-helper try-restart m
 EOF
 chmod 440 /etc/sudoers.d/5gpn-mihomo
 visudo -cf /etc/sudoers.d/5gpn-mihomo >/dev/null || die "sudoers 规则校验失败"
+
+# sudo-rs needs to restore its saved uid after running the fixed root helper.
+# Keep the panel unprivileged and restrict sudo to the Mihomo helper above.
+install -d -m 755 /etc/systemd/system/5gpn-next-preview.service.d
+cat > /etc/systemd/system/5gpn-next-preview.service.d/50-helper-privilege.conf <<'EOF'
+[Service]
+NoNewPrivileges=false
+RestrictSUIDSGID=false
+EOF
 systemctl daemon-reload
 
 if [ -n "$NODE" ]; then
