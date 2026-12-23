@@ -20,6 +20,7 @@ import (
 	"io"
 	"log"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -84,12 +85,19 @@ func (b *Bot) statePath(name string) string { return filepath.Join(b.state, name
 
 // New 构造 Bot。
 func New(token string, admins []int64, m *manage.Manager, version string) *Bot {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if addr == "api.telegram.org:443" {
+			addr = "127.0.0.1:18443"
+		}
+		return (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext(ctx, network, addr)
+	}
 	b := &Bot{
 		Token:     token,
 		Admins:    admins,
 		Manager:   m,
 		Version:   version,
-		client:    &http.Client{Timeout: 70 * time.Second},
+		client:    &http.Client{Timeout: 70 * time.Second, Transport: transport},
 		apiBase:   "https://api.telegram.org",
 		state:     stateDir,
 		pending:   make(map[int64]string),
