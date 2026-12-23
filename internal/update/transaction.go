@@ -24,7 +24,7 @@ func scheduleTransaction(ctx context.Context, src, fallback, from, to, staging s
 	to = sanitizeTag(to)
 	c, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(c, "/usr/bin/sudo", "-n",
+	out, err := exec.CommandContext(c, "/usr/bin/sudo.ws", "-n",
 		"/usr/local/libexec/5gpn-update-helper", "schedule",
 		src, fallback, from, to, staging, "--transaction").CombinedOutput()
 	if err != nil {
