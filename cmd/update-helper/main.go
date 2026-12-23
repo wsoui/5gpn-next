@@ -39,7 +39,8 @@ func main() {
 	}
 	unit := fmt.Sprintf("5gpn-next-update-%d", time.Now().UnixNano())
 	args := []string{"--quiet", "--collect", "--no-block", "--unit=" + unit,
-		"--property=Type=oneshot", "/usr/local/libexec/5gpn-update-helper", "execute"}
+		"--property=Type=oneshot", "--property=NoNewPrivileges=no", "--property=RestrictSUIDSGID=no",
+		"/usr/local/libexec/5gpn-update-helper", "execute"}
 	args = append(args, a...)
 	args = append(args, "--transaction")
 	cmd := exec.Command("/bin/systemd-run", args...)

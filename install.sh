@@ -545,7 +545,8 @@ for tag in "$from" "$to"; do printf '%s' "$tag" | grep -Eq '^[A-Za-z0-9._-]+$' |
 case "$src:$fallback:$staging" in *..*) exit 2 ;; esac
 if [ "$mode" = schedule ]; then
   unit="5gpn-next-update-$(date +%s%N)"
-  exec /bin/systemd-run --quiet --collect --no-block --unit="$unit" --property=Type=oneshot \
+  exec /bin/systemd-run --quiet --collect --no-block --unit="$unit" \
+    --property=Type=oneshot --property=NoNewPrivileges=no --property=RestrictSUIDSGID=no \
     /usr/local/libexec/5gpn-update-helper execute "$src" "$fallback" "$from" "$to" "$staging" --transaction
 fi
 sleep 5
