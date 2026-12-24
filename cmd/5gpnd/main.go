@@ -960,6 +960,10 @@ func cmdRun(args []string) error {
 		sig := make(chan os.Signal, 1)
 		signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 		<-sig
+		// Close the SNI dispatcher and the takeover listeners before waiting for
+		// the HTTPS server. Otherwise serveSharedHTTPS remains blocked in
+		// Accept and systemd waits for the full stop timeout during upgrades.
+		ingressCancel()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		hs.Shutdown(ctx)
