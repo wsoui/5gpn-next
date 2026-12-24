@@ -100,9 +100,12 @@ type DNSConfig struct {
 	DoTListen string `json:"dot_listen"`
 	// GatewayIP 是改写后返回给客户端的地址，必须是客户端可路由到的网关地址
 	GatewayIP string `json:"gateway_ip"`
-	// HTTPListen / TLSListen 是嗅探接管端口
-	HTTPListen string `json:"http_listen"`
-	TLSListen  string `json:"tls_listen"`
+	// HTTPListen / TLSListen 是嗅探接管端口。
+	// HTTPListens 用于需要多个明文 HTTP 端口的应用（如 Speedtest 的 8080 测速点）；
+	// 为空时只使用 HTTPListen，保持旧配置兼容。
+	HTTPListen  string   `json:"http_listen"`
+	HTTPListens []string `json:"http_listens,omitempty"`
+	TLSListen   string   `json:"tls_listen"`
 	// Upstream 是 DNS 上游
 	Upstream []string `json:"upstream"`
 	// QUICTakeover 接管客户端的 QUIC（UDP 443）流量。

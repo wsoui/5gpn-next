@@ -591,8 +591,15 @@ func cmdRun(args []string) error {
 	tcpPorts := []int{portOf(a.cfg.Gateway.Listen)}
 	var udpPorts []int
 	if a.cfg.DNS.Enabled {
+		httpListens := a.cfg.DNS.HTTPListens
+		if len(httpListens) == 0 {
+			httpListens = []string{a.cfg.DNS.HTTPListen}
+		}
+		for _, listen := range httpListens {
+			tcpPorts = append(tcpPorts, portOf(listen))
+		}
 		tcpPorts = append(tcpPorts,
-			portOf(a.cfg.DNS.HTTPListen), portOf(a.cfg.DNS.TLSListen), portOf(a.cfg.DNS.DoTListen))
+			portOf(a.cfg.DNS.TLSListen), portOf(a.cfg.DNS.DoTListen))
 		if a.cfg.DNS.QUICTakeoverEnabled() {
 			udpPorts = append(udpPorts, portOf(a.cfg.DNS.TLSListen))
 		}
@@ -700,11 +707,17 @@ func cmdRun(args []string) error {
 				log.Printf("加密 DNS TLS 接管入口退出: %v", e)
 			}
 		}()
-		go func() {
-			if e := sn.ListenAndServe(ingressCtx, a.cfg.DNS.HTTPListen, false); e != nil {
-				log.Printf("加密 DNS HTTP 接管入口退出: %v", e)
-			}
-		}()
+		httpListens := a.cfg.DNS.HTTPListens
+		if len(httpListens) == 0 {
+			httpListens = []string{a.cfg.DNS.HTTPListen}
+		}
+		for _, listen := range httpListens {
+			go func(listen string) {
+				if e := sn.ListenAndServe(ingressCtx, listen, false); e != nil {
+					log.Printf("加密 DNS HTTP 接管入口 %s 退出: %v", listen, e)
+				}
+			}(listen)
+		}
 
 		ds := &dot.Server{
 			Listen:         a.cfg.DNS.DoTListen,
