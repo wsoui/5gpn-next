@@ -696,10 +696,8 @@ func cmdRun(args []string) error {
 		sniffSrv = sn
 		health.SniffActive = sn.ActiveConns
 		go func() {
-			if portOf(a.cfg.DNS.TLSListen) != portOf(a.cfg.Gateway.Listen) {
-				if e := sn.ListenAndServe(ingressCtx, a.cfg.DNS.TLSListen, true); e != nil {
-					log.Printf("加密 DNS TLS 接管入口退出: %v", e)
-				}
+			if e := sn.ListenAndServe(ingressCtx, a.cfg.DNS.TLSListen, true); e != nil {
+				log.Printf("加密 DNS TLS 接管入口退出: %v", e)
 			}
 		}()
 		go func() {
@@ -970,11 +968,11 @@ func cmdRun(args []string) error {
 	log.Printf("5gpn-next %s 启动 listen=%s rules=%d egress=%v ipv6=%v",
 		version, a.cfg.Gateway.Listen, a.engine.Len(), a.reg.Names(), a.engine.EgressHasV6())
 
-	if a.cfg.DNS.Enabled && portOf(a.cfg.DNS.TLSListen) == portOf(a.cfg.Gateway.Listen) {
+	if a.cfg.DNS.Enabled {
 		if sniffSrv == nil {
 			return fmt.Errorf("共享 HTTPS 端口需要启用 TLS 接管服务")
 		}
-		log.Printf("HTTPS 共享入口已启用：面板 SNI=%s，其它 SNI 进入 TLS 接管", a.cfg.Gateway.Host)
+		log.Printf("HTTPS 共享入口已启用：面板 SNI=%s，其它 SNI 进入 TLS 接管（兼容入口 %s）", a.cfg.Gateway.Host, a.cfg.DNS.TLSListen)
 		if err := serveSharedHTTPS(ingressCtx, a.cfg.Gateway.Listen, a.cfg.Gateway.Host, hs.TLSConfig, hs, sniffSrv); err != nil {
 			return err
 		}
