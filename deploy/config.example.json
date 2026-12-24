@@ -38,6 +38,7 @@
   },
   "dns": {
     "enabled": true,
+    "host": "gateway.example.com",
     "dot_listen": ":853",
     "gateway_ip": "172.22.0.1",
     "http_listen": ":80",

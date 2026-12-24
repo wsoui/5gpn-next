@@ -210,6 +210,25 @@ func (s *Server) ListenAndServe(ctx context.Context, addr string, isTLS bool) er
 	}
 }
 
+// ServeConn transfers ownership of c and processes one accepted TLS connection.
+// It supports sharing :443 between the panel and the SNI takeover listener.
+func (s *Server) ServeConn(ctx context.Context, c net.Conn) {
+	if !s.allowedClient(c.RemoteAddr()) {
+		s.Denied.Add(1)
+		_ = c.Close()
+		return
+	}
+	if !s.acquire() {
+		s.Refused.Add(1)
+		_ = c.Close()
+		return
+	}
+	go func() {
+		defer s.release()
+		s.handle(ctx, c, true)
+	}()
+}
+
 func (s *Server) handle(ctx context.Context, cli net.Conn, isTLS bool) {
 	defer cli.Close()
 
@@ -472,6 +491,9 @@ func peekSNI(br *bufio.Reader) (string, error) {
 	}
 	return parseSNI(buf[5:])
 }
+
+// PeekSNI reads the TLS ClientHello SNI without consuming bytes from br.
+func PeekSNI(br *bufio.Reader) (string, error) { return peekSNI(br) }
 
 func parseSNI(b []byte) (string, error) {
 	// handshake: type(1) len(3) version(2) random(32) ...

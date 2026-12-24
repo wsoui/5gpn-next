@@ -2,6 +2,7 @@ package certrenew
 
 import (
 	"crypto/tls"
+	"crypto/x509"
 	"log"
 	"os"
 	"sync"
@@ -35,24 +36,43 @@ func LoadKeyPair(certFile, keyFile string) (*KeyPair, error) {
 }
 
 // GetCertificate 供 tls.Config.GetCertificate 使用。
-func (kp *KeyPair) GetCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+func (kp *KeyPair) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 	kp.mu.Lock()
 	defer kp.mu.Unlock()
 	if time.Since(kp.checked) < reloadEvery {
-		return kp.cert, nil
+		return kp.certificateForHello(hello)
 	}
 	kp.checked = time.Now()
 	mt := kp.newestMTime()
 	if mt.IsZero() || !mt.After(kp.mtime) {
-		return kp.cert, nil
+		return kp.certificateForHello(hello)
 	}
 	c, err := tls.LoadX509KeyPair(kp.certFile, kp.keyFile)
 	if err != nil {
 		log.Printf("证书文件已变化但加载失败，继续使用旧证书: %v", err)
-		return kp.cert, nil
+		return kp.certificateForHello(hello)
 	}
 	kp.cert, kp.mtime = &c, mt
 	log.Printf("已加载续期后的新证书 %s", kp.certFile)
+	return kp.certificateForHello(hello)
+}
+
+func (kp *KeyPair) certificateForHello(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+	if hello != nil && hello.ServerName != "" {
+		leaf := kp.cert.Leaf
+		if leaf == nil && len(kp.cert.Certificate) > 0 {
+			var err error
+			leaf, err = x509.ParseCertificate(kp.cert.Certificate[0])
+			if err != nil {
+				return nil, err
+			}
+		}
+		if leaf != nil {
+			if err := leaf.VerifyHostname(hello.ServerName); err != nil {
+				return nil, err
+			}
+		}
+	}
 	return kp.cert, nil
 }
 

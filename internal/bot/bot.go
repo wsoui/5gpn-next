@@ -81,6 +81,10 @@ const offsetFile = "bot-offset"
 
 const screensFile = "bot-screens.json"
 
+// telegramTunnelAddr 是 Telegram API 的专用本地 SSH 隧道；不能走 5gpn
+// 的 18443 接管入口，否则 Bot 自身请求会被误记成用户代理流量。
+const telegramTunnelAddr = "127.0.0.1:19443"
+
 func (b *Bot) statePath(name string) string { return filepath.Join(b.state, name) }
 
 // New 构造 Bot。
@@ -88,7 +92,7 @@ func New(token string, admins []int64, m *manage.Manager, version string) *Bot {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		if addr == "api.telegram.org:443" {
-			addr = "127.0.0.1:18443"
+			addr = telegramTunnelAddr
 		}
 		return (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext(ctx, network, addr)
 	}

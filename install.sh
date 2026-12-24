@@ -235,6 +235,7 @@ cfg = {
     "panel": {"enabled": True},
     "dns": {
         "enabled": dns_on,
+        "host": domain,
         "dot_listen": ":853",
         "gateway_ip": gw_ip,
         "http_listen": ":80",

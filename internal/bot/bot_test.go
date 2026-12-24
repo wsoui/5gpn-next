@@ -95,6 +95,12 @@ func newTestBot(t *testing.T) (*Bot, *fakeTG, *manage.Manager) {
 	return b, tg, mgr
 }
 
+func TestTelegramAPIUsesDedicatedTunnel(t *testing.T) {
+	if telegramTunnelAddr != "127.0.0.1:19443" {
+		t.Fatalf("Telegram API tunnel = %q, want dedicated 19443 tunnel", telegramTunnelAddr)
+	}
+}
+
 func message(id int64, from int64, text string) update {
 	var u update
 	raw := fmt.Sprintf(`{"update_id":1,"message":{"message_id":%d,"from":{"id":%d},"chat":{"id":%d},"text":%q}}`, id, from, from, text)

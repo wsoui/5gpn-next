@@ -326,7 +326,7 @@ func cmdRun(args []string) error {
 	// 沿用配置里原有的随机下载路径，保证已有安装链接不失效。
 	profilePath := a.cfg.Gateway.ProfilePath
 	buildProfile := func() ([]byte, error) {
-		o := profile.DefaultDNS(a.cfg.Gateway.Host)
+		o := profile.DefaultDNS(a.cfg.DNS.DoTHostName(a.cfg.Gateway.Host))
 		if a.cfg.DNS.GatewayIP != "" {
 			o.ServerAddresses = []string{a.cfg.DNS.GatewayIP}
 		}
@@ -467,9 +467,10 @@ func cmdRun(args []string) error {
 		mgr.DNSProfileBytes = buildProfile
 	}
 	mgr.AndroidInfo = func() manage.AndroidGuide {
+		dotHost := a.cfg.DNS.DoTHostName(a.cfg.Gateway.Host)
 		g := manage.AndroidGuide{
 			Enabled:   a.cfg.DNS.Enabled,
-			DoTHost:   a.cfg.Gateway.Host,
+			DoTHost:   dotHost,
 			GatewayIP: a.cfg.DNS.GatewayIP,
 		}
 		if g.Enabled {
@@ -695,8 +696,10 @@ func cmdRun(args []string) error {
 		sniffSrv = sn
 		health.SniffActive = sn.ActiveConns
 		go func() {
-			if e := sn.ListenAndServe(ingressCtx, a.cfg.DNS.TLSListen, true); e != nil {
-				log.Printf("加密 DNS TLS 接管入口退出: %v", e)
+			if portOf(a.cfg.DNS.TLSListen) != portOf(a.cfg.Gateway.Listen) {
+				if e := sn.ListenAndServe(ingressCtx, a.cfg.DNS.TLSListen, true); e != nil {
+					log.Printf("加密 DNS TLS 接管入口退出: %v", e)
+				}
 			}
 		}()
 		go func() {
@@ -967,6 +970,16 @@ func cmdRun(args []string) error {
 	log.Printf("5gpn-next %s 启动 listen=%s rules=%d egress=%v ipv6=%v",
 		version, a.cfg.Gateway.Listen, a.engine.Len(), a.reg.Names(), a.engine.EgressHasV6())
 
+	if a.cfg.DNS.Enabled && portOf(a.cfg.DNS.TLSListen) == portOf(a.cfg.Gateway.Listen) {
+		if sniffSrv == nil {
+			return fmt.Errorf("共享 HTTPS 端口需要启用 TLS 接管服务")
+		}
+		log.Printf("HTTPS 共享入口已启用：面板 SNI=%s，其它 SNI 进入 TLS 接管", a.cfg.Gateway.Host)
+		if err := serveSharedHTTPS(ingressCtx, a.cfg.Gateway.Listen, a.cfg.Gateway.Host, hs.TLSConfig, hs, sniffSrv); err != nil {
+			return err
+		}
+		return nil
+	}
 	if err := hs.ListenAndServeTLS("", ""); err != nil && err != http.ErrServerClosed {
 		return err
 	}
@@ -1026,7 +1039,8 @@ func cmdProfile(args []string) error {
 		return fmt.Errorf("描述文件依赖 DoT 入口，请先启用 dns.enabled")
 	}
 
-	o := profile.DefaultDNS(cfg.Gateway.Host)
+	dotHost := cfg.DNS.DoTHostName(cfg.Gateway.Host)
+	o := profile.DefaultDNS(dotHost)
 	if cfg.DNS.GatewayIP != "" {
 		o.ServerAddresses = []string{cfg.DNS.GatewayIP}
 	}
@@ -1041,7 +1055,7 @@ func cmdProfile(args []string) error {
 	if err := os.WriteFile(out, b, 0o600); err != nil {
 		return err
 	}
-	fmt.Printf("已生成 %s\n  DoT = %s:853\n  仅蜂窝数据启用，Wi-Fi 不受影响\n", out, cfg.Gateway.Host)
+	fmt.Printf("已生成 %s\n  DoT = %s:853\n  仅蜂窝数据启用，Wi-Fi 不受影响\n", out, dotHost)
 	return nil
 }
 

@@ -227,3 +227,41 @@ func TestKeyPairReloadsRenewedCert(t *testing.T) {
 		t.Fatal("新证书与私钥不匹配时应继续用旧证书")
 	}
 }
+
+func TestKeyPairRejectsMismatchedServerName(t *testing.T) {
+	dir := t.TempDir()
+	certFile := filepath.Join(dir, "cert.pem")
+	keyFile := filepath.Join(dir, "key.pem")
+	writeKeyPair(t, certFile, keyFile, time.Now().Add(-time.Hour), time.Now().Add(24*time.Hour))
+	kp, err := LoadKeyPair(certFile, keyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := kp.GetCertificate(&tls.ClientHelloInfo{ServerName: "panel.example.com"}); err == nil {
+		t.Fatal("mismatched SNI should be rejected")
+	}
+	if _, err := kp.GetCertificate(&tls.ClientHelloInfo{ServerName: "gw.example"}); err != nil {
+		t.Fatalf("matching SNI should be accepted: %v", err)
+	}
+}
+
+func TestKeyPairWildcardMatchesBothPanelAndDNSHosts(t *testing.T) {
+	dir := t.TempDir()
+	certFile, keyFile := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
+	writeKeyPair(t, certFile, keyFile, time.Now().Add(-time.Hour), time.Now().Add(24*time.Hour))
+	kp, err := LoadKeyPair(certFile, keyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := x509.ParseCertificate(kp.cert.Certificate[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf.DNSNames = []string{"*.5gpn.wsoui.top", "5gpn.wsoui.top"}
+	kp.cert.Leaf = leaf
+	for _, host := range []string{"console.5gpn.wsoui.top", "5gpn.wsoui.top"} {
+		if _, err := kp.GetCertificate(&tls.ClientHelloInfo{ServerName: host}); err != nil {
+			t.Errorf("wildcard cert should accept %q: %v", host, err)
+		}
+	}
+}

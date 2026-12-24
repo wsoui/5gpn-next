@@ -94,6 +94,8 @@ type MonitorConfig struct {
 type DNSConfig struct {
 	// Enabled 为 false 时完全不监听 DoT 与嗅探端口
 	Enabled bool `json:"enabled"`
+	// Host 是 Android/iOS 加密 DNS 使用的主机名；为空时兼容旧配置并回退到 gateway.host。
+	Host string `json:"host,omitempty"`
 	// DoTListen 通常为 ":853"
 	DoTListen string `json:"dot_listen"`
 	// GatewayIP 是改写后返回给客户端的地址，必须是客户端可路由到的网关地址
@@ -111,6 +113,14 @@ type DNSConfig struct {
 	// 指针类型用于区分「未配置」（旧配置文件升级后自动启用）与
 	// 「显式关闭」。
 	QUICTakeover *bool `json:"quic_takeover,omitempty"`
+}
+
+// DoTHostName 返回加密 DNS 的主机名；空配置兼容旧版，沿用网关主机名。
+func (d DNSConfig) DoTHostName(gatewayHost string) string {
+	if d.Host != "" {
+		return strings.TrimSpace(d.Host)
+	}
+	return strings.TrimSpace(gatewayHost)
 }
 
 // QUICTakeoverEnabled 报告是否接管 QUIC，未配置时默认开启。
