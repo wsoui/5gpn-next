@@ -2,7 +2,9 @@ package manage
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -45,7 +47,76 @@ func (m *Manager) adBlockExtrasLocked() []AdBlockExtraStatus {
 		}
 		out = append(out, st)
 	}
+	for _, x := range m.Cfg.AdBlock.CustomExtras {
+		st := AdBlockExtraStatus{AdBlockExtra: config.AdBlockExtra{Key: x.Key, Name: x.Name, URL: x.URL}, Enabled: x.Enabled}
+		if st.Enabled && m.Policy != nil {
+			st.Domains = m.Policy.DomainSetLen(config.AdBlockExtraRuleSet(x.Key))
+		}
+		out = append(out, st)
+	}
 	return out
+}
+
+// AddAdBlockExtra 添加 GitHub 托管的自定义域名列表；验证并下载成功后才落盘。
+func (m *Manager) AddAdBlockExtra(rawURL string) (string, error) {
+	if strings.ContainsAny(rawURL, "\r\n\t ") {
+		return "", fmt.Errorf("链接中不能包含空白字符")
+	}
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u.Scheme != "https" || (u.Hostname() != "github.com" && u.Hostname() != "raw.githubusercontent.com") || u.User != nil || u.Port() != "" {
+		return "", fmt.Errorf("请粘贴 GitHub 仓库文件的 https 链接")
+	}
+	if u.RawQuery != "" || u.Fragment != "" {
+		return "", fmt.Errorf("规则链接不能附带查询参数或片段")
+	}
+	if u.Hostname() == "github.com" {
+		parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+		if len(parts) < 5 || parts[2] != "blob" {
+			return "", fmt.Errorf("请使用 GitHub 文件页链接（/owner/repo/blob/分支/文件）")
+		}
+		u.Host = "raw.githubusercontent.com"
+		u.Path = "/" + strings.Join(parts[:2], "/") + "/" + strings.Join(parts[3:], "/")
+	}
+	rawURL = u.String()
+	sum := sha256.Sum256([]byte(rawURL))
+	key := fmt.Sprintf("custom-%x", sum[:8])
+	m.mu.Lock()
+	for _, x := range m.Cfg.AdBlock.CustomExtras {
+		if x.URL == rawURL {
+			m.mu.Unlock()
+			return "这个规则链接已经导入", nil
+		}
+	}
+	m.mu.Unlock()
+	name := config.AdBlockExtraRuleSet(key)
+	if m.FetchRuleSet == nil {
+		return "", fmt.Errorf("规则下载器暂不可用")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), adListFetchTimeout)
+	err = m.FetchRuleSet(ctx, name, rawURL)
+	cancel()
+	if err != nil {
+		return "", fmt.Errorf("规则列表下载或解析失败：%w", err)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, x := range m.Cfg.AdBlock.CustomExtras {
+		if x.URL == rawURL {
+			return "这个规则链接已经导入", nil
+		}
+	}
+	label := strings.TrimSuffix(filepath.Base(u.Path), filepath.Ext(u.Path))
+	if label == "" || label == "." || label == "/" {
+		label = "自定义规则 " + key[len("custom-"):]
+	}
+	if strings.HasSuffix(rawURL, "/abclq/home-dns-adblock/main/dist/domains.txt") {
+		label = "红果去广告"
+	}
+	m.Cfg.AdBlock.CustomExtras = append(m.Cfg.AdBlock.CustomExtras, config.CustomAdBlockExtra{Key: key, Name: label, URL: rawURL, Enabled: false})
+	if err := m.saveAndReloadLocked(); err != nil {
+		return "", err
+	}
+	return "已导入「" + label + "」，当前为关闭状态", nil
 }
 
 // ruleSetUpdated 返回规则集缓存最后一次内容变化的时间；缓存只在内容
@@ -62,24 +133,56 @@ func ruleSetUpdated(name string) int64 {
 func (m *Manager) SetAdBlockExtra(key string, on bool) (string, error) {
 	x, ok := config.AdBlockExtraByKey(key)
 	if !ok {
+		m.mu.RLock()
+		for _, custom := range m.Cfg.AdBlock.CustomExtras {
+			if custom.Key == key {
+				x = config.AdBlockExtra{Key: custom.Key, Name: custom.Name, URL: custom.URL}
+				ok = true
+				break
+			}
+		}
+		m.mu.RUnlock()
+	}
+	if !ok {
 		return "", fmt.Errorf("未知的附加列表 %q", key)
 	}
 	name := config.AdBlockExtraRuleSet(key)
-	if on && m.FetchRuleSet != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), adListFetchTimeout)
-		err := m.FetchRuleSet(ctx, name, x.URL)
-		cancel()
-		if err != nil {
-			return "", fmt.Errorf("%s 列表下载失败，未开启：%w", x.Name, err)
+	if on {
+		if m.FetchRuleSet != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), adListFetchTimeout)
+			err := m.FetchRuleSet(ctx, name, x.URL)
+			cancel()
+			if err != nil {
+				return "", fmt.Errorf("%s 列表下载失败，未开启：%w", x.Name, err)
+			}
 		}
 	}
 
 	m.mu.Lock()
+	foundCustom := false
+	for i := range m.Cfg.AdBlock.CustomExtras {
+		if m.Cfg.AdBlock.CustomExtras[i].Key == key {
+			foundCustom = true
+			m.Cfg.AdBlock.CustomExtras[i].Enabled = on
+			break
+		}
+	}
+	if !ok && !foundCustom {
+		m.mu.Unlock()
+		return "", fmt.Errorf("未知的附加列表 %q", key)
+	}
 	cur := map[string]bool{}
 	for _, k := range m.Cfg.AdBlock.Extras {
 		cur[k] = true
 	}
-	if cur[key] == on {
+	for _, custom := range m.Cfg.AdBlock.CustomExtras {
+		cur[custom.Key] = custom.Enabled
+	}
+	previous := cur[key]
+	if foundCustom {
+		previous = !on
+	}
+	if previous == on {
 		m.mu.Unlock()
 		if on {
 			return x.Name + " 已是开启状态", nil

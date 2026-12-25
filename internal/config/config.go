@@ -206,6 +206,16 @@ type AdBlockConfig struct {
 	// Extras 是叠加在主规则之上的附加列表（AdBlockExtras 中的 Key），
 	// 由用户按自己的设备选择；默认都不开。
 	Extras []string `json:"extras,omitempty"`
+	// CustomExtras 是用户导入的自定义附加列表及启用状态。
+	CustomExtras []CustomAdBlockExtra `json:"custom_extras,omitempty"`
+}
+
+// CustomAdBlockExtra 是由用户提供 URL 的附加拦截列表。
+type CustomAdBlockExtra struct {
+	Key     string `json:"key"`
+	Name    string `json:"name"`
+	URL     string `json:"url"`
+	Enabled bool   `json:"enabled"`
 }
 
 // DefaultAdBlockURL 是默认规则源（anti-AD，中文环境命中率最高）。
@@ -266,6 +276,11 @@ func (c *Config) AdBlockExtrasOn() []AdBlockExtra {
 	for _, x := range AdBlockExtras {
 		if on[x.Key] {
 			out = append(out, x)
+		}
+	}
+	for _, x := range c.AdBlock.CustomExtras {
+		if x.Enabled {
+			out = append(out, AdBlockExtra{Key: x.Key, Name: x.Name, URL: x.URL})
 		}
 	}
 	return out
@@ -329,6 +344,11 @@ func (c *Config) EffectiveRuleSets() []RuleSetConfig {
 			if name := AdBlockExtraRuleSet(x.Key); !has(name) {
 				out = append(out, RuleSetConfig{Name: name, Kind: "domain", URL: x.URL, IntervalHours: 24})
 			}
+		}
+	}
+	for _, x := range c.AdBlock.CustomExtras {
+		if x.Enabled && !has(AdBlockExtraRuleSet(x.Key)) {
+			out = append(out, RuleSetConfig{Name: AdBlockExtraRuleSet(x.Key), Kind: "domain", URL: x.URL, IntervalHours: 24})
 		}
 	}
 	// 应用清单只在启用时下载，与广告规则同理不写进 rulesets 数组。

@@ -361,6 +361,9 @@ func TestAdBlockSuspectsExtrasAndBlock(t *testing.T) {
 	if code != http.StatusOK || !strings.Contains(body, `"key":"apple"`) {
 		t.Fatalf("extra = %d %s", code, body)
 	}
+	if code, body := post(`{"action":"import_extra","url":"http://github.com/acme/rules/blob/main/ads.txt"}`); code != http.StatusBadRequest || strings.Contains(body, `"status"`) {
+		t.Fatalf("unsafe import = %d %s", code, body)
+	}
 	if code, _ := post(`{"action":"extra","key":"nope","enabled":true}`); code != http.StatusBadRequest {
 		t.Fatalf("未知附加列表应返回 400，实际 %d", code)
 	}

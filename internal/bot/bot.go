@@ -676,6 +676,10 @@ func (b *Bot) dispatch(ctx context.Context, v view, cmd string) {
 		b.showAdExtras(ctx, v, "")
 	case "ad_extra":
 		b.doAdExtra(ctx, v, arg)
+	case "ad_extra_import":
+		b.ask(ctx, v, "ad_extra_import", head("shield", "导入规则")+
+			"发送 GitHub 规则文件链接。支持 <code>github.com/用户/仓库/blob/分支/文件</code> 与 <code>raw.githubusercontent.com</code>。",
+			"ad_extras")
 	case "ad_suspects":
 		b.showAdSuspects(ctx, v)
 	case "ad_block_host":
@@ -836,6 +840,9 @@ func (b *Bot) handleInput(ctx context.Context, v view, action, text string) {
 			return
 		}
 		b.showRulesNote(ctx, v, msg)
+
+	case "ad_extra_import":
+		b.doAdExtraImport(ctx, v, text)
 
 	case "ad_allow":
 		if err := b.Manager.AllowAd(text); err != nil {

@@ -271,6 +271,12 @@ function renderAdExtras(extras, enabled) {
   if (!enabled) box.appendChild(el('p', 'empty', '广告拦截未开启，勾选的列表会在开启后生效。'));
 }
 
+$('ad-import-extra').onclick = async () => {
+  const url = window.prompt('粘贴 GitHub 规则文件链接（blob 文件页或 raw 链接）');
+  if (!url) return;
+  await adBlockAction('import_extra', { url: url.trim() });
+};
+
 async function loadAdSuspects() {
   const box = $('ad-suspects');
   try {

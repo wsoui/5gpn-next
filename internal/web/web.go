@@ -443,6 +443,7 @@ func (p *Panel) apiAdBlock(w http.ResponseWriter, r *http.Request) {
 		Domain  string `json:"domain"`
 		Index   int    `json:"index"`
 		Key     string `json:"key"`
+		URL     string `json:"url"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "请求格式错误"})
@@ -468,6 +469,8 @@ func (p *Panel) apiAdBlock(w http.ResponseWriter, r *http.Request) {
 		}
 	case "extra":
 		msg, err = p.Manager.SetAdBlockExtra(body.Key, body.Enabled)
+	case "import_extra":
+		msg, err = p.Manager.AddAdBlockExtra(body.URL)
 	case "block":
 		msg, err = p.Manager.BlockDomain(body.Domain)
 	default:
