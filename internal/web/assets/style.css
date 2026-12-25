@@ -546,6 +546,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {
   gap: 10px;
   padding-top: 10px;
 }
+#ad-import-extra { margin-top: 12px; }
 .extra-item {
   appearance: none;
   display: flex;

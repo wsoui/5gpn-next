@@ -176,9 +176,22 @@ func (b *Bot) showAdExtras(ctx context.Context, v view, extra string) {
 		}
 		bs = append(bs, e)
 	}
+	bs = append(bs, btn{Text: "导入规则", Data: "ad_extra_import"})
 	rows := grid(2, bs)
 	rows = append(rows, navRow("adblock"))
 	b.render(ctx, v, sb.String(), inlineKeyboard(rows...))
+}
+
+func (b *Bot) doAdExtraImport(ctx context.Context, v view, rawURL string) {
+	b.showAdExtras(ctx, v, note("loading", "正在验证并导入 GitHub 规则…"))
+	msg, err := b.Manager.AddAdBlockExtra(rawURL)
+	if err != nil {
+		b.ask(ctx, v, "ad_extra_import", head("shield", "导入规则")+
+			"发送 GitHub 规则文件链接。支持 <code>github.com/用户/仓库/blob/分支/文件</code> 与 <code>raw.githubusercontent.com</code>。",
+			"ad_extras", esc(err.Error()))
+		return
+	}
+	b.showAdExtras(ctx, v, note("ok", esc(msg)))
 }
 
 func (b *Bot) doAdExtra(ctx context.Context, v view, key string) {
