@@ -13,7 +13,7 @@ import (
 	"github.com/w0ven/5gpn-next/internal/policy"
 )
 
-func TestAddAdBlockExtraImportsGitHubFileDisabledByDefault(t *testing.T) {
+func TestAddAdBlockExtraImportsIntoUnifiedAdBlock(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "config.json")
 	cfg := config.Default()
@@ -38,21 +38,15 @@ func TestAddAdBlockExtraImportsGitHubFileDisabledByDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(msg, "关闭状态") {
+	if !strings.Contains(msg, "并入广告主列表") {
 		t.Fatalf("unexpected message: %s", msg)
 	}
 	if fetchedURL != "https://raw.githubusercontent.com/acme/rules/main/ads.txt" || !strings.HasPrefix(fetchedName, "ad-block-custom-") {
 		t.Fatalf("fetch = %s %s", fetchedName, fetchedURL)
 	}
 	st := m.Status("").AdBlock.Extras
-	if len(st) != len(config.AdBlockExtras)+1 || st[len(st)-1].Enabled {
-		t.Fatalf("custom extra should be listed and off: %+v", st)
-	}
-	if _, err := m.SetAdBlockExtra(st[len(st)-1].Key, true); err != nil {
-		t.Fatal(err)
-	}
-	if !m.Cfg.AdBlock.CustomExtras[0].Enabled {
-		t.Fatal("custom extra was not enabled")
+	if len(st) != len(config.AdBlockExtras) {
+		t.Fatalf("custom source must not create a separate toggle: %+v", st)
 	}
 	loaded, err := config.Load(cfgPath)
 	if err != nil {
@@ -80,7 +74,7 @@ func TestAddAdBlockExtraRejectsUnsafeAndFailedSources(t *testing.T) {
 	if _, err := m.AddAdBlockExtra("https://raw.githubusercontent.com/acme/rules/main/ads.txt"); err == nil {
 		t.Fatal("accepted failed download")
 	}
-	if len(m.Cfg.AdBlock.CustomExtras) != 0 {
+	if len(m.Cfg.AdBlock.CustomExtras) != 0 || len(m.Cfg.AdBlock.MergedExtras) != 0 {
 		t.Fatal("failed import changed config")
 	}
 }
@@ -102,8 +96,8 @@ func TestAddAdBlockExtraNameFallbackAndDuplicate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cfg.AdBlock.CustomExtras) != 1 {
-		t.Fatalf("duplicate import count=%d", len(cfg.AdBlock.CustomExtras))
+	if len(cfg.AdBlock.MergedExtras) != 1 {
+		t.Fatalf("duplicate import count=%d", len(cfg.AdBlock.MergedExtras))
 	}
 }
 
@@ -119,7 +113,7 @@ func TestAddHomeDNSAdblockUsesFriendlyName(t *testing.T) {
 	if _, err := m.AddAdBlockExtra("https://raw.githubusercontent.com/abclq/home-dns-adblock/main/dist/domains.txt"); err != nil {
 		t.Fatal(err)
 	}
-	if got := cfg.AdBlock.CustomExtras[0].Name; got != "红果去广告" {
+	if got := cfg.AdBlock.MergedExtras[0].Name; got != "红果去广告" {
 		t.Fatalf("custom rule name = %q", got)
 	}
 }

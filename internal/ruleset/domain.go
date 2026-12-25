@@ -103,6 +103,58 @@ func (d *DomainSet) AddRule(raw string) {
 	d.addSuffix(host)
 }
 
+// Merge 将另一个域名集合并入当前集合，并按规则去重。
+// 规则源仍各自保留缓存和更新状态，策略层只需要注册合并后的集合。
+func (d *DomainSet) Merge(other *DomainSet) {
+	if other == nil || other == d {
+		return
+	}
+	other.mu.RLock()
+	defer other.mu.RUnlock()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for host := range other.exact {
+		if _, ok := d.exact[host]; !ok {
+			d.exact[host] = struct{}{}
+			d.count++
+		}
+	}
+	for _, kw := range other.keywords {
+		found := false
+		for _, existing := range d.keywords {
+			if existing == kw {
+				found = true
+				break
+			}
+		}
+		if !found {
+			d.keywords = append(d.keywords, kw)
+			d.count++
+		}
+	}
+	d.count += mergeDomainNodes(d.root, other.root)
+}
+
+func mergeDomainNodes(dst, src *node) int {
+	added := 0
+	if src.terminal && !dst.terminal {
+		dst.terminal = true
+		added++
+	}
+	for label, srcChild := range src.children {
+		dstChild := dst.children[label]
+		if dstChild == nil {
+			if dst.children == nil {
+				dst.children = make(map[string]*node)
+			}
+			dstChild = newNode()
+			dst.children[label] = dstChild
+		}
+		added += mergeDomainNodes(dstChild, srcChild)
+	}
+	return added
+}
+
 func (d *DomainSet) addSuffix(host string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()

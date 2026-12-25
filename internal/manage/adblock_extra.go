@@ -47,13 +47,6 @@ func (m *Manager) adBlockExtrasLocked() []AdBlockExtraStatus {
 		}
 		out = append(out, st)
 	}
-	for _, x := range m.Cfg.AdBlock.CustomExtras {
-		st := AdBlockExtraStatus{AdBlockExtra: config.AdBlockExtra{Key: x.Key, Name: x.Name, URL: x.URL}, Enabled: x.Enabled}
-		if st.Enabled && m.Policy != nil {
-			st.Domains = m.Policy.DomainSetLen(config.AdBlockExtraRuleSet(x.Key))
-		}
-		out = append(out, st)
-	}
 	return out
 }
 
@@ -81,7 +74,7 @@ func (m *Manager) AddAdBlockExtra(rawURL string) (string, error) {
 	sum := sha256.Sum256([]byte(rawURL))
 	key := fmt.Sprintf("custom-%x", sum[:8])
 	m.mu.Lock()
-	for _, x := range m.Cfg.AdBlock.CustomExtras {
+	for _, x := range append(append([]config.CustomAdBlockExtra(nil), m.Cfg.AdBlock.CustomExtras...), m.Cfg.AdBlock.MergedExtras...) {
 		if x.URL == rawURL {
 			m.mu.Unlock()
 			return "这个规则链接已经导入", nil
@@ -100,7 +93,7 @@ func (m *Manager) AddAdBlockExtra(rawURL string) (string, error) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for _, x := range m.Cfg.AdBlock.CustomExtras {
+	for _, x := range append(append([]config.CustomAdBlockExtra(nil), m.Cfg.AdBlock.CustomExtras...), m.Cfg.AdBlock.MergedExtras...) {
 		if x.URL == rawURL {
 			return "这个规则链接已经导入", nil
 		}
@@ -109,14 +102,14 @@ func (m *Manager) AddAdBlockExtra(rawURL string) (string, error) {
 	if label == "" || label == "." || label == "/" {
 		label = "自定义规则 " + key[len("custom-"):]
 	}
-	if strings.HasSuffix(rawURL, "/abclq/home-dns-adblock/main/dist/domains.txt") {
+	if strings.Contains(rawURL, "/abclq/home-dns-adblock/") && (strings.HasSuffix(rawURL, "/dist/domains.txt") || strings.HasSuffix(rawURL, "/dist/upstream-domains.txt")) {
 		label = "红果去广告"
 	}
-	m.Cfg.AdBlock.CustomExtras = append(m.Cfg.AdBlock.CustomExtras, config.CustomAdBlockExtra{Key: key, Name: label, URL: rawURL, Enabled: false})
+	m.Cfg.AdBlock.MergedExtras = append(m.Cfg.AdBlock.MergedExtras, config.CustomAdBlockExtra{Key: key, Name: label, URL: rawURL})
 	if err := m.saveAndReloadLocked(); err != nil {
 		return "", err
 	}
-	return "已导入「" + label + "」，当前为关闭状态", nil
+	return "已导入「" + label + "」，并入广告主列表，按规则集周期自动更新", nil
 }
 
 // ruleSetUpdated 返回规则集缓存最后一次内容变化的时间；缓存只在内容
@@ -133,17 +126,6 @@ func ruleSetUpdated(name string) int64 {
 func (m *Manager) SetAdBlockExtra(key string, on bool) (string, error) {
 	x, ok := config.AdBlockExtraByKey(key)
 	if !ok {
-		m.mu.RLock()
-		for _, custom := range m.Cfg.AdBlock.CustomExtras {
-			if custom.Key == key {
-				x = config.AdBlockExtra{Key: custom.Key, Name: custom.Name, URL: custom.URL}
-				ok = true
-				break
-			}
-		}
-		m.mu.RUnlock()
-	}
-	if !ok {
 		return "", fmt.Errorf("未知的附加列表 %q", key)
 	}
 	name := config.AdBlockExtraRuleSet(key)
@@ -159,30 +141,11 @@ func (m *Manager) SetAdBlockExtra(key string, on bool) (string, error) {
 	}
 
 	m.mu.Lock()
-	foundCustom := false
-	for i := range m.Cfg.AdBlock.CustomExtras {
-		if m.Cfg.AdBlock.CustomExtras[i].Key == key {
-			foundCustom = true
-			m.Cfg.AdBlock.CustomExtras[i].Enabled = on
-			break
-		}
-	}
-	if !ok && !foundCustom {
-		m.mu.Unlock()
-		return "", fmt.Errorf("未知的附加列表 %q", key)
-	}
 	cur := map[string]bool{}
 	for _, k := range m.Cfg.AdBlock.Extras {
 		cur[k] = true
 	}
-	for _, custom := range m.Cfg.AdBlock.CustomExtras {
-		cur[custom.Key] = custom.Enabled
-	}
-	previous := cur[key]
-	if foundCustom {
-		previous = !on
-	}
-	if previous == on {
+	if cur[key] == on {
 		m.mu.Unlock()
 		if on {
 			return x.Name + " 已是开启状态", nil

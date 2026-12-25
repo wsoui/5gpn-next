@@ -154,6 +154,8 @@ func loadRuleSets(cfg *config.Config, eng *policy.Engine) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 
+	mergedAd := ruleset.NewDomainSet()
+	mergeAd := cfg.AdBlock.Enabled && (len(cfg.AdBlock.CustomExtras) > 0 || len(cfg.AdBlock.MergedExtras) > 0)
 	for _, rs := range cfg.EffectiveRuleSets() {
 		src := rs.Path
 		if src == "" {
@@ -188,6 +190,10 @@ func loadRuleSets(cfg *config.Config, eng *policy.Engine) error {
 				log.Printf("警告: 解析域名规则集 %s 失败: %v", rs.Name, err)
 				continue
 			}
+			if mergeAd && (rs.Name == config.AdBlockRuleSetName || rs.Name == "ad-block-base" || strings.HasPrefix(rs.Name, config.AdBlockRuleSetName+"-custom-")) {
+				mergedAd.Merge(ds)
+				continue
+			}
 			eng.RegisterDomainSet(rs.Name, ds)
 			log.Printf("规则集 %s: %d 条域名", rs.Name, ds.Len())
 		case "ipcidr":
@@ -201,6 +207,10 @@ func loadRuleSets(cfg *config.Config, eng *policy.Engine) error {
 		default:
 			return fmt.Errorf("规则集 %s 类型未知: %s", rs.Name, rs.Kind)
 		}
+	}
+	if mergeAd {
+		eng.RegisterDomainSet(config.AdBlockRuleSetName, mergedAd)
+		log.Printf("规则集 %s（合并导入源）: %d 条域名", config.AdBlockRuleSetName, mergedAd.Len())
 	}
 	return nil
 }
