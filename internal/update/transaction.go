@@ -55,6 +55,10 @@ FROM=%s
 TO=%s
 STAGING=%s
 RESULT=%s
+SERVICE=5gpn-next.service
+if ! systemctl cat "$SERVICE" >/dev/null 2>&1 && systemctl cat 5gpn-next-preview.service >/dev/null 2>&1; then
+  SERVICE=5gpn-next-preview.service
+fi
 
 write_result() {
   local status=$1
@@ -81,9 +85,9 @@ if ! install_one "$SRC"; then
   cleanup
   exit 1
 fi
-systemctl restart 5gpn-next.service >/dev/null 2>&1 || true
+systemctl restart "$SERVICE" >/dev/null 2>&1 || true
 sleep 5
-if systemctl is-active --quiet 5gpn-next.service && version_ok "$TO"; then
+if systemctl is-active --quiet "$SERVICE" && version_ok "$TO"; then
   write_result success
   cleanup
   exit 0
@@ -91,9 +95,9 @@ fi
 
 # 新版本未稳定启动：由本 transient unit 在主服务之外完成真实回退。
 if install_one "$FALLBACK"; then
-  systemctl restart 5gpn-next.service >/dev/null 2>&1 || true
+  systemctl restart "$SERVICE" >/dev/null 2>&1 || true
   sleep 5
-  if systemctl is-active --quiet 5gpn-next.service && version_ok "$FROM"; then
+  if systemctl is-active --quiet "$SERVICE" && version_ok "$FROM"; then
     write_result rolled_back
     cleanup
     exit 1

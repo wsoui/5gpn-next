@@ -23,7 +23,9 @@ func TestTransactionScriptIsSyntacticallyValidAndContainsRealRollback(t *testing
 		t.Fatalf("bash -n failed: %v: %s", err, out)
 	}
 	for _, want := range []string{
-		"systemctl restart 5gpn-next.service",
+		"SERVICE=5gpn-next.service",
+		"SERVICE=5gpn-next-preview.service",
+		"systemctl restart \"$SERVICE\"",
 		"install_one \"$FALLBACK\"",
 		"write_result rolled_back",
 		"version_ok \"$TO\"",
