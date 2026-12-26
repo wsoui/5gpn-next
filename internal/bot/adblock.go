@@ -170,6 +170,9 @@ func (b *Bot) showAdExtras(ctx context.Context, v view, extra string) {
 
 	var bs []btn
 	for _, x := range ad.Extras {
+		if x.Key == "redfruit" {
+			continue
+		}
 		e := btn{Text: "○ " + x.Name, Data: "ad_extra:" + x.Key}
 		if x.Enabled {
 			e = btn{Text: "● " + x.Name, Data: "ad_extra:" + x.Key, Style: "primary"}
@@ -181,7 +184,7 @@ func (b *Bot) showAdExtras(ctx context.Context, v view, extra string) {
 	} else {
 		bs = append(bs, btn{Text: "○ 红果去广告", Data: "redfruit_toggle"})
 	}
-	bs = append(bs, btn{Text: "导入规则", Data: "ad_extra_import"}, btn{Text: "导入红果规则", Data: "redfruit_import"})
+	bs = append(bs, btn{Text: "导入规则", Data: "ad_extra_import"})
 	rows := grid(2, bs)
 	rows = append(rows, navRow("adblock"))
 	b.render(ctx, v, sb.String(), inlineKeyboard(rows...))
@@ -227,16 +230,6 @@ func (b *Bot) doAdExtraImport(ctx context.Context, v view, rawURL string) {
 		return
 	}
 	b.showAdExtras(ctx, v, note("ok", esc(msg)))
-}
-
-func (b *Bot) doRedfruitImport(ctx context.Context, v view, rawURL string) {
-	b.showRedfruit(ctx, v, note("loading", "正在验证并导入红果规则…"))
-	msg, err := b.Manager.AddAdBlockExtra(rawURL)
-	if err != nil {
-		b.ask(ctx, v, "redfruit_import", head("shield", "导入红果规则")+"发送 GitHub 规则文件链接。", "redfruit", esc(err.Error()))
-		return
-	}
-	b.showRedfruit(ctx, v, note("ok", esc(msg)))
 }
 
 func (b *Bot) doAdExtra(ctx context.Context, v view, key string) {

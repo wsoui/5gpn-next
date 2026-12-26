@@ -391,6 +391,23 @@ func TestAdSuspectBlockAndExtraToggle(t *testing.T) {
 	}
 }
 
+func TestAdExtrasShowsSingleRedfruitToggleAndSharedImport(t *testing.T) {
+	b, tg, mgr := newTestBot(t)
+	mgr.Cfg.AdBlock.RedfruitExtras = []config.CustomAdBlockExtra{{Key: "custom-redfruit", Name: "红果去广告", URL: "https://raw.githubusercontent.com/abclq/home-dns-adblock/main/dist/domains.txt"}}
+	mgr.Cfg.AdBlock.RedfruitEnabled = true
+	b.screens[admin] = 51
+	b.handle(context.Background(), press(51, "ad_extras"))
+	var kb string
+	for _, c := range tg.take() {
+		if c.method == "editMessageText" {
+			kb = c.p.Get("reply_markup")
+		}
+	}
+	if strings.Count(kb, "红果去广告") != 1 || strings.Count(kb, "导入规则") != 1 || strings.Contains(kb, "导入红果规则") {
+		t.Fatalf("extras keyboard should have one Redfruit toggle and one shared import button: %s", kb)
+	}
+}
+
 func TestSparkline(t *testing.T) {
 	if sparkline([]stats.DayCount{{Count: 0}, {Count: 0}}) != "" {
 		t.Fatal("全为 0 时不画")
