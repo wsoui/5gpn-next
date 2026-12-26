@@ -90,6 +90,10 @@ func (b *Bot) statePath(name string) string { return filepath.Join(b.state, name
 // New 构造 Bot。
 func New(token string, admins []int64, m *manage.Manager, version string) *Bot {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
+	// The Telegram relay only forwards api.telegram.org. Keep it scoped to
+	// Telegram requests so unrelated clients (notably rule set downloads) do not
+	// inherit a proxy that cannot CONNECT to arbitrary hosts.
+	transport.Proxy = nil
 	transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		if addr == "api.telegram.org:443" {
 			addr = telegramTunnelAddr

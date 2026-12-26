@@ -611,6 +611,11 @@ NoNewPrivileges=false
 RestrictSUIDSGID=false
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE CAP_SETUID CAP_SETGID
 EOF
+# The old Telegram relay drop-in exported an API-only proxy to the whole
+# daemon. Rule refreshes then received 403 from the relay on arbitrary hosts.
+# Telegram now has a dedicated transport in 5gpnd, so remove this stale global
+# proxy and its obsolete secret-bearing environment file during upgrades.
+rm -f /etc/systemd/system/5gpn-next-preview.service.d/60-bot-relay.conf
 systemctl daemon-reload
 
 if [ -n "$NODE" ]; then

@@ -99,6 +99,20 @@ func TestTelegramAPIUsesDedicatedTunnel(t *testing.T) {
 	if telegramTunnelAddr != "127.0.0.1:19443" {
 		t.Fatalf("Telegram API tunnel = %q, want dedicated 19443 tunnel", telegramTunnelAddr)
 	}
+
+	// Bot traffic must bypass system proxy variables; its dedicated dialer
+	// routes only Telegram to the local SSH tunnel.
+	if _, ok := os.LookupEnv("HTTPS_PROXY"); ok {
+		t.Setenv("HTTPS_PROXY", "http://127.0.0.1:1")
+	}
+	if _, ok := os.LookupEnv("https_proxy"); ok {
+		t.Setenv("https_proxy", "http://127.0.0.1:1")
+	}
+	b := New("TOKEN", nil, nil, "v-test")
+	tr, ok := b.client.Transport.(*http.Transport)
+	if !ok || tr.Proxy != nil {
+		t.Fatal("Telegram transport must bypass the process-wide proxy")
+	}
 }
 
 func message(id int64, from int64, text string) update {
