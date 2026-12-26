@@ -130,6 +130,8 @@ func TestAdBlockExtrasFollowMainListInCatalogOrder(t *testing.T) {
 	want := []string{
 		"DOMAIN-SUFFIX,good.example,direct",
 		"RULE-SET,ad-block,block",
+		"RULE-SET,ad-block-xiaomi,block",
+		"RULE-SET,ad-block-apple,block",
 	}
 	if got := c.BuiltinAdBlock(); strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("白名单在前、主规则其次、附加列表按目录顺序且忽略未知项:\n got %v\nwant %v", got, want)
@@ -138,24 +140,17 @@ func TestAdBlockExtrasFollowMainListInCatalogOrder(t *testing.T) {
 	for _, rs := range c.EffectiveRuleSets() {
 		urls[rs.Name] = rs.URL
 	}
-	if urls["ad-block"] != DefaultAdBlockURL {
-		t.Fatalf("统一广告集合应只注册主规则集: %v", urls)
+	if !strings.Contains(urls["ad-block-xiaomi"], "native.xiaomi-onlydomains.txt") || urls["ad-block-apple"] == "" {
+		t.Fatalf("已开启的附加列表应加载规则集: %v", urls)
 	}
-	for _, source := range c.AdBlockSources() {
-		if source.Key == "anti-ad" || source.Key == "xiaomi" || source.Key == "apple" {
-			if source.URL == "" {
-				t.Fatalf("广告来源缺少更新地址: %+v", source)
-			}
-		}
-	}
-	if len(urls) < 1 {
-		t.Fatal("unified ad-block source missing")
+	if _, ok := urls["ad-block-nope"]; ok {
+		t.Fatal("未知附加列表不应加载")
 	}
 
 	c.AdBlock.Enabled = false
 	for _, rs := range c.EffectiveRuleSets() {
-		if rs.Name == AdBlockRuleSetName || strings.HasPrefix(rs.Name, AdBlockRuleSetName+"-") {
-			t.Fatalf("拦截关闭时广告来源也不应下载: %s", rs.Name)
+		if strings.HasPrefix(rs.Name, AdBlockRuleSetName) {
+			t.Fatalf("拦截关闭时附加列表也不应下载: %s", rs.Name)
 		}
 	}
 }
@@ -170,5 +165,30 @@ func TestAdBlockExtrasCatalogIsWellFormed(t *testing.T) {
 		if len("ad_extra:"+x.Key) > 64 {
 			t.Errorf("Key 过长，Bot 回调数据会超过 64 字节: %s", x.Key)
 		}
+	}
+}
+
+func TestRedfruitIsSeparateFromExistingAdExtras(t *testing.T) {
+	c := Default()
+	c.AdBlock.Enabled = true
+	c.AdBlock.Extras = []string{"huawei", "awavenue"}
+	c.AdBlock.RedfruitEnabled = true
+	c.AdBlock.RedfruitExtras = []CustomAdBlockExtra{{Key: "custom-redfruit", Name: "红果去广告", URL: "https://raw.githubusercontent.com/abclq/home-dns-adblock/main/dist/domains.txt"}}
+	rules := c.BuiltinAdBlock()
+	joined := strings.Join(rules, "|")
+	for _, want := range []string{"RULE-SET,ad-block-huawei,block", "RULE-SET,ad-block-awavenue,block", "RULE-SET,ad-block-redfruit,block"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("missing independent rule %s: %v", want, rules)
+		}
+	}
+	sets := c.EffectiveRuleSets()
+	found := false
+	for _, rs := range sets {
+		if rs.Name == "ad-block-custom-redfruit" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("redfruit source should retain its own refresh record")
 	}
 }

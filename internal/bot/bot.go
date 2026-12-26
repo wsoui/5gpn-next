@@ -674,6 +674,21 @@ func (b *Bot) dispatch(ctx context.Context, v view, cmd string) {
 		b.doAdBlockToggle(ctx, v, false)
 	case "ad_extras":
 		b.showAdExtras(ctx, v, "")
+	case "redfruit":
+		b.showRedfruit(ctx, v, "")
+	case "redfruit_toggle":
+		on := !hasRedfruit(b.Manager.Status(b.Version).AdBlock.Extras)
+		msg, err := b.Manager.SetAdBlockExtra("redfruit", on)
+		if err != nil {
+			b.ack(ctx, v, err.Error(), true)
+			b.showRedfruit(ctx, v, note("warn", esc(err.Error())))
+			return
+		}
+		b.ack(ctx, v, msg, false)
+		b.showRedfruit(ctx, v, "")
+	case "redfruit_import":
+		b.ask(ctx, v, "redfruit_import", head("shield", "导入红果规则")+
+			"发送 GitHub 规则文件链接；导入后归入红果去广告。", "redfruit")
 	case "ad_extra":
 		b.doAdExtra(ctx, v, arg)
 	case "ad_extra_import":
@@ -843,6 +858,8 @@ func (b *Bot) handleInput(ctx context.Context, v view, action, text string) {
 
 	case "ad_extra_import":
 		b.doAdExtraImport(ctx, v, text)
+	case "redfruit_import":
+		b.doRedfruitImport(ctx, v, text)
 
 	case "ad_allow":
 		if err := b.Manager.AllowAd(text); err != nil {

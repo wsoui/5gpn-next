@@ -65,15 +65,15 @@ func (b *Bot) showAdBlock(ctx context.Context, v view) {
 	}
 	sb.WriteString("\n<i>只拦 DNS 查询；视频内广告、信息流广告和写死 IP 的 App 拦不到。</i>")
 
-	extraLabel := "规则来源"
-	if len(ad.Extras) > 0 {
-		extraLabel = fmt.Sprintf("规则来源（%d）", len(ad.Extras))
+	extraLabel := "附加列表"
+	if names, _ := extrasOn(ad.Extras); len(names) > 0 {
+		extraLabel = fmt.Sprintf("附加列表（%d）", len(names))
 	}
 	suspectLabel := "疑似漏网"
 	if len(suspects) > 0 {
 		suspectLabel = fmt.Sprintf("疑似漏网（%d）", len(suspects))
 	}
-	rows = append(rows, []btn{{Text: extraLabel, Data: "ad_extras"}, {Text: suspectLabel, Data: "ad_suspects", Icon: "probe"}})
+	rows = append(rows, []btn{{Text: extraLabel, Data: "ad_extras"}, {Text: "红果去广告", Data: "redfruit"}, {Text: suspectLabel, Data: "ad_suspects", Icon: "probe"}})
 	if ad.Enabled {
 		second := []btn{{Text: "白名单", Data: "ad_allow_list"}}
 		if ad.Domains == 0 {
@@ -142,32 +142,74 @@ func (b *Bot) showAdExtras(ctx context.Context, v view, extra string) {
 	ad := b.Manager.Status(b.Version).AdBlock
 
 	var sb strings.Builder
-	sb.WriteString(head("shield", "红果去广告 · 规则来源"))
-	sb.WriteString("<i>以下来源统一并入「红果去广告」，由广告拦截总开关统一启停；每个来源仍单独检查更新。</i>\n")
+	sb.WriteString(head("shield", "附加列表"))
+	sb.WriteString("<i>按自己的设备勾选，主规则 anti-AD 始终生效；列表每天自动更新。</i>\n")
 	var lines strings.Builder
 	for i, x := range ad.Extras {
 		if i > 0 {
 			lines.WriteString("\n")
 		}
-		fmt.Fprintf(&lines, "• <b>%s</b>", esc(x.Name))
+		mark := "○"
+		if x.Enabled {
+			mark = "●"
+		}
+		fmt.Fprintf(&lines, "%s <b>%s</b>", mark, esc(x.Name))
 		if x.Enabled && x.Domains > 0 {
 			fmt.Fprintf(&lines, "　%s 条", groupDigits(x.Domains))
 		}
-		if x.Desc != "" {
-			fmt.Fprintf(&lines, "\n　<i>%s</i>", esc(x.Desc))
+		fmt.Fprintf(&lines, "\n　<i>%s</i>", esc(x.Desc))
+		if x.Warn != "" {
+			fmt.Fprintf(&lines, "\n　%s %s", ic("warn"), esc(x.Warn))
 		}
 	}
 	sb.WriteString(card(lines.String()))
-	if ad.Enabled {
-		sb.WriteString(note("ok", "红果去广告总开关：已开启"))
-	} else {
-		sb.WriteString(note("warn", "红果去广告总开关：已关闭"))
+	if !ad.Enabled {
+		sb.WriteString(note("warn", "广告拦截未开启，勾选的列表会在开启后生效。"))
 	}
 	sb.WriteString(extra)
 
-	rows := [][]btn{{{Text: "导入规则来源", Data: "ad_extra_import"}}}
+	var bs []btn
+	for _, x := range ad.Extras {
+		e := btn{Text: "○ " + x.Name, Data: "ad_extra:" + x.Key}
+		if x.Enabled {
+			e = btn{Text: "● " + x.Name, Data: "ad_extra:" + x.Key, Style: "primary"}
+		}
+		bs = append(bs, e)
+	}
+	bs = append(bs, btn{Text: "导入规则", Data: "ad_extra_import"})
+	rows := grid(2, bs)
 	rows = append(rows, navRow("adblock"))
 	b.render(ctx, v, sb.String(), inlineKeyboard(rows...))
+}
+
+func (b *Bot) showRedfruit(ctx context.Context, v view, extra string) {
+	ad := b.Manager.Status(b.Version).AdBlock
+	var sb strings.Builder
+	sb.WriteString(head("shield", "红果去广告"))
+	sb.WriteString("<i>只控制 GitHub 红果去广告规则；原有 anti-AD、设备厂商和秋风规则保持独立。</i>\n")
+	for _, x := range ad.Extras {
+		if x.Key == "redfruit" {
+			fmt.Fprintf(&sb, "%s\n", card(fmt.Sprintf("规则来源：%s\n条目：%s", x.Desc, groupDigits(x.Domains))))
+		}
+	}
+	if extra != "" {
+		sb.WriteString(extra)
+	}
+	label, style := "开启红果去广告", "success"
+	if hasRedfruit(ad.Extras) {
+		label, style = "关闭红果去广告", "danger"
+	}
+	rows := [][]btn{{{Text: label, Data: "redfruit_toggle", Style: style}}, {{Text: "导入 GitHub 规则", Data: "redfruit_import"}}, navRow("adblock")}
+	b.render(ctx, v, sb.String(), inlineKeyboard(rows...))
+}
+
+func hasRedfruit(xs []manage.AdBlockExtraStatus) bool {
+	for _, x := range xs {
+		if x.Key == "redfruit" {
+			return x.Enabled
+		}
+	}
+	return false
 }
 
 func (b *Bot) doAdExtraImport(ctx context.Context, v view, rawURL string) {
@@ -180,6 +222,16 @@ func (b *Bot) doAdExtraImport(ctx context.Context, v view, rawURL string) {
 		return
 	}
 	b.showAdExtras(ctx, v, note("ok", esc(msg)))
+}
+
+func (b *Bot) doRedfruitImport(ctx context.Context, v view, rawURL string) {
+	b.showRedfruit(ctx, v, note("loading", "正在验证并导入红果规则…"))
+	msg, err := b.Manager.AddAdBlockExtra(rawURL)
+	if err != nil {
+		b.ask(ctx, v, "redfruit_import", head("shield", "导入红果规则")+"发送 GitHub 规则文件链接。", "redfruit", esc(err.Error()))
+		return
+	}
+	b.showRedfruit(ctx, v, note("ok", esc(msg)))
 }
 
 func (b *Bot) doAdExtra(ctx context.Context, v view, key string) {

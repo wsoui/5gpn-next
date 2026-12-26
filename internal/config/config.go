@@ -206,9 +206,13 @@ type AdBlockConfig struct {
 	// Extras 是叠加在主规则之上的附加列表（AdBlockExtras 中的 Key），
 	// 由用户按自己的设备选择；默认都不开。
 	Extras []string `json:"extras,omitempty"`
-	// CustomExtras 是并入广告主列表并定期检查的导入源。
+	// CustomExtras 是附加规则页导入的普通来源，保持原有独立行为。
 	CustomExtras []CustomAdBlockExtra `json:"custom_extras,omitempty"`
-	// MergedExtras are sources whose domains are unioned into ad-block.
+	// RedfruitEnabled 控制「红果去广告」GitHub 规则集合。
+	RedfruitEnabled bool `json:"redfruit_enabled,omitempty"`
+	// RedfruitExtras 是归入红果去广告的 GitHub 来源，统一合并为一个规则集。
+	RedfruitExtras []CustomAdBlockExtra `json:"redfruit_extras,omitempty"`
+	// MergedExtras 保留旧版本字段，读取后作为普通自定义来源兼容。
 	MergedExtras []CustomAdBlockExtra `json:"merged_extras,omitempty"`
 }
 
@@ -282,30 +286,6 @@ func (c *Config) AdBlockExtrasOn() []AdBlockExtra {
 	return out
 }
 
-// AdBlockSources 返回全部内置和导入广告来源；统一由广告总开关管理。
-func (c *Config) AdBlockSources() []AdBlockExtra {
-	out := []AdBlockExtra{{Key: "anti-ad", Name: "anti-AD", Desc: "通用广告与跟踪域名", URL: c.AdBlockURLOrDefault()}}
-	seen := make(map[string]bool, len(out))
-	for _, x := range out {
-		seen[x.Key] = true
-	}
-	for _, x := range AdBlockExtras {
-		if !seen[x.Key] {
-			seen[x.Key] = true
-			out = append(out, x)
-		}
-	}
-	for _, group := range [][]CustomAdBlockExtra{c.AdBlock.CustomExtras, c.AdBlock.MergedExtras} {
-		for _, x := range group {
-			if !seen[x.Key] {
-				seen[x.Key] = true
-				out = append(out, AdBlockExtra{Key: x.Key, Name: x.Name, URL: x.URL})
-			}
-		}
-	}
-	return out
-}
-
 // AdBlockURLOrDefault 返回实际使用的规则源。
 func (c *Config) AdBlockURLOrDefault() string {
 	if c.AdBlock.URL != "" {
@@ -330,6 +310,12 @@ func (c *Config) BuiltinAdBlock() []string {
 		out = append(out, "DOMAIN-SUFFIX,"+d+",direct")
 	}
 	out = append(out, "RULE-SET,"+AdBlockRuleSetName+",block")
+	for _, x := range c.AdBlockExtrasOn() {
+		out = append(out, "RULE-SET,"+AdBlockExtraRuleSet(x.Key)+",block")
+	}
+	if c.AdBlock.RedfruitEnabled && len(c.AdBlock.RedfruitExtras) > 0 {
+		out = append(out, "RULE-SET,ad-block-redfruit,block")
+	}
 	return out
 }
 
@@ -356,17 +342,31 @@ func (c *Config) EffectiveRuleSets() []RuleSetConfig {
 			IntervalHours: 24,
 		})
 	}
-	// All ad sources retain their own refresh and status records. The runtime
-	// merges their contents into the single ad-block policy set.
 	if c.AdBlock.Enabled {
-		for _, x := range c.AdBlockSources() {
-			name := AdBlockExtraRuleSet(x.Key)
-			if !has(name) {
+		for _, x := range c.AdBlockExtrasOn() {
+			if name := AdBlockExtraRuleSet(x.Key); !has(name) {
 				out = append(out, RuleSetConfig{Name: name, Kind: "domain", URL: x.URL, IntervalHours: 24})
 			}
 		}
 	}
-	// 应用清单只在启用时下载。
+	for _, x := range c.AdBlock.CustomExtras {
+		if !has(AdBlockExtraRuleSet(x.Key)) {
+			out = append(out, RuleSetConfig{Name: AdBlockExtraRuleSet(x.Key), Kind: "domain", URL: x.URL, IntervalHours: 24})
+		}
+	}
+	for _, x := range c.AdBlock.MergedExtras {
+		if !has(AdBlockExtraRuleSet(x.Key)) {
+			out = append(out, RuleSetConfig{Name: AdBlockExtraRuleSet(x.Key), Kind: "domain", URL: x.URL, IntervalHours: 24})
+		}
+	}
+	if c.AdBlock.Enabled && c.AdBlock.RedfruitEnabled {
+		for _, x := range c.AdBlock.RedfruitExtras {
+			if !has(AdBlockExtraRuleSet(x.Key)) {
+				out = append(out, RuleSetConfig{Name: AdBlockExtraRuleSet(x.Key), Kind: "domain", URL: x.URL, IntervalHours: 24})
+			}
+		}
+	}
+	// 应用清单只在启用时下载，与广告规则同理不写进 rulesets 数组。
 	for _, a := range apps.All() {
 		if c.Apps[a.Key] == "" {
 			continue
@@ -622,6 +622,22 @@ func Load(path string) (*Config, error) {
 	}
 
 	c.Rules = stripBuiltin(c.Rules)
+	// 兼容上一轮导入：home-dns-adblock 来源属于红果规则集合，
+	// 其他旧导入源继续保留原来的独立附加规则行为。
+	var normal, redfruit []CustomAdBlockExtra
+	for _, x := range append(append([]CustomAdBlockExtra(nil), c.AdBlock.CustomExtras...), c.AdBlock.MergedExtras...) {
+		if strings.Contains(x.URL, "/abclq/home-dns-adblock/") {
+			redfruit = append(redfruit, x)
+		} else {
+			normal = append(normal, x)
+		}
+	}
+	if len(redfruit) > 0 {
+		c.AdBlock.RedfruitEnabled = true
+		c.AdBlock.RedfruitExtras = redfruit
+		c.AdBlock.CustomExtras = normal
+		c.AdBlock.MergedExtras = nil
+	}
 	// 迁移：旧版本无节点安装时 final 写成悬空的 "proxy"（无目标出口名），
 	// 语义上等于本机直出，归一为 "direct"，让 DIRECT 正确显示为当前出口。
 	if c.Final == "proxy" || c.Final == "" {

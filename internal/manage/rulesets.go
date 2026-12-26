@@ -7,7 +7,6 @@ import (
 	"github.com/w0ven/5gpn-next/internal/apps"
 	"github.com/w0ven/5gpn-next/internal/config"
 	"github.com/w0ven/5gpn-next/internal/ruleset"
-	"path/filepath"
 )
 
 // RuleSetState 是规则集状态页的一行。
@@ -61,30 +60,6 @@ func (m *Manager) RuleSetStates() []RuleSetState {
 			}
 		}
 		if t, ok := f.CacheInfo(rs.Name); ok {
-			st.Updated = t
-		}
-		out = append(out, st)
-	}
-	// Merged import sources are fetched independently but are represented by a
-	// single policy set. Include their own fetch/check state in status views.
-	m.mu.RLock()
-	imports := append([]config.AdBlockExtra(nil), m.Cfg.AdBlockSources()...)
-	m.mu.RUnlock()
-	seen := make(map[string]bool, len(out))
-	for _, st := range out {
-		seen[st.Name] = true
-	}
-	for _, x := range imports {
-		name := config.AdBlockExtraRuleSet(x.Key)
-		if seen[name] {
-			continue
-		}
-		seen[name] = true
-		st := RuleSetState{Name: name, Label: x.Name, Check: statuses[name], IntervalHours: 24}
-		if ds, err := ruleset.LoadDomainFile(filepath.Join(dir, name+".list")); err == nil {
-			st.Entries = ds.Len()
-		}
-		if t, ok := f.CacheInfo(name); ok {
 			st.Updated = t
 		}
 		out = append(out, st)

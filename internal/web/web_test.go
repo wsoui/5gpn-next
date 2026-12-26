@@ -358,7 +358,7 @@ func TestAdBlockSuspectsExtrasAndBlock(t *testing.T) {
 		t.Fatalf("应加入拦截规则: %v", rules)
 	}
 	code, body := post(`{"action":"extra","key":"apple","enabled":true}`)
-	if code != http.StatusOK || !strings.Contains(body, "统一") {
+	if code != http.StatusOK || !strings.Contains(body, `"key":"apple"`) {
 		t.Fatalf("extra = %d %s", code, body)
 	}
 	if code, body := post(`{"action":"import_extra","url":"http://github.com/acme/rules/blob/main/ads.txt"}`); code != http.StatusBadRequest || strings.Contains(body, `"status"`) {
