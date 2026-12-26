@@ -376,18 +376,19 @@ func TestAdSuspectBlockAndExtraToggle(t *testing.T) {
 		t.Fatalf("应加入拦截规则: %v", rules)
 	}
 
-	b.handle(ctx, press(50, "ad_extra:apple"))
+	b.handle(ctx, press(50, "ad_extras"))
 	var kb string
 	for _, c := range tg.take() {
 		if c.method == "editMessageText" {
+			text = c.p.Get("text")
 			kb = c.p.Get("reply_markup")
 		}
 	}
-	if len(mgr.Cfg.AdBlock.Extras) != 1 || mgr.Cfg.AdBlock.Extras[0] != "apple" {
-		t.Fatalf("应开启苹果附加列表: %v", mgr.Cfg.AdBlock.Extras)
+	if !strings.Contains(text, "红果去广告 · 规则来源") || !strings.Contains(kb, `"callback_data":"ad_extra_import"`) {
+		t.Fatalf("统一规则来源页应展示红果名称并提供导入入口: text=%s kb=%s", text, kb)
 	}
-	if !strings.Contains(kb, `"text":"● 苹果","callback_data":"ad_extra:apple","style":"primary"`) {
-		t.Fatalf("已开启的列表按钮应高亮: %s", kb)
+	if strings.Contains(kb, `"callback_data":"ad_extra:apple"`) {
+		t.Fatalf("规则来源页不应包含独立开关: %s", kb)
 	}
 }
 

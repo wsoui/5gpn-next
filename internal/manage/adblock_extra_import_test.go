@@ -20,6 +20,7 @@ func TestAddAdBlockExtraImportsIntoUnifiedAdBlock(t *testing.T) {
 	cfg.Gateway.CertFile = filepath.Join(dir, "cert.pem")
 	cfg.Gateway.KeyFile = filepath.Join(dir, "key.pem")
 	cfg.DNS.Enabled = false
+	cfg.AdBlock.Enabled = true
 	if err := cfg.Save(cfgPath); err != nil {
 		t.Fatal(err)
 	}
@@ -44,22 +45,28 @@ func TestAddAdBlockExtraImportsIntoUnifiedAdBlock(t *testing.T) {
 	if fetchedURL != "https://raw.githubusercontent.com/acme/rules/main/ads.txt" || !strings.HasPrefix(fetchedName, "ad-block-custom-") {
 		t.Fatalf("fetch = %s %s", fetchedName, fetchedURL)
 	}
-	st := m.Status("").AdBlock.Extras
-	if len(st) != len(config.AdBlockExtras) {
-		t.Fatalf("custom source must not create a separate toggle: %+v", st)
-	}
-	loaded, err := config.Load(cfgPath)
-	if err != nil {
-		t.Fatal(err)
+	status := m.Status("").AdBlock
+	if !status.Enabled || len(status.Extras) == 0 || !status.Extras[0].Merged {
+		t.Fatalf("sources should follow the single enabled master: %+v", status)
 	}
 	found := false
-	for _, rs := range loaded.EffectiveRuleSets() {
+	for _, rs := range m.RuleSetStates() {
 		if rs.Name == fetchedName {
 			found = true
 		}
 	}
 	if !found {
-		t.Fatalf("enabled custom rule absent from effective sets: %+v", loaded.EffectiveRuleSets())
+		t.Fatalf("imported source status missing: %+v", m.RuleSetStates())
+	}
+	if len(cfg.AdBlock.MergedExtras) != 1 || len(cfg.AdBlock.Extras) != 0 {
+		t.Fatalf("import must not create a per-source toggle: %+v", cfg.AdBlock)
+	}
+	loaded, err := config.Load(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(loaded.AdBlockSources()); got != 2 {
+		t.Fatalf("all sources should remain available for refresh status: %d", got)
 	}
 }
 

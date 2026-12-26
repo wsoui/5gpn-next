@@ -14,6 +14,7 @@ import (
 
 	"github.com/w0ven/5gpn-next/internal/config"
 	"github.com/w0ven/5gpn-next/internal/policy"
+	"github.com/w0ven/5gpn-next/internal/ruleset"
 )
 
 const (
@@ -32,22 +33,31 @@ type AdBlockExtraStatus struct {
 	Enabled bool `json:"enabled"`
 	// Domains 是已载入的条目数；开启后仍为 0 说明列表尚未下载成功。
 	Domains int `json:"domains"`
+	// Merged 表示作为导入来源并入主 ad-block，供 UI 展示但不提供开关。
+	Merged bool `json:"merged,omitempty"`
 }
 
 func (m *Manager) adBlockExtrasLocked() []AdBlockExtraStatus {
-	on := map[string]bool{}
-	for _, x := range m.Cfg.AdBlockExtrasOn() {
-		on[x.Key] = true
-	}
-	out := make([]AdBlockExtraStatus, 0, len(config.AdBlockExtras))
-	for _, x := range config.AdBlockExtras {
-		st := AdBlockExtraStatus{AdBlockExtra: x, Enabled: on[x.Key]}
-		if st.Enabled && m.Policy != nil {
-			st.Domains = m.Policy.DomainSetLen(config.AdBlockExtraRuleSet(x.Key))
+	sources := m.Cfg.AdBlockSources()
+	out := make([]AdBlockExtraStatus, 0, len(sources))
+	for _, x := range sources {
+		if x.Key == "anti-ad" {
+			continue
 		}
-		out = append(out, st)
+		out = append(out, AdBlockExtraStatus{AdBlockExtra: x, Enabled: m.Cfg.AdBlock.Enabled, Merged: true})
 	}
 	return out
+}
+
+func cachedDomainCount(dir, name string) int {
+	if dir == "" {
+		dir = ruleSetDir
+	}
+	ds, err := ruleset.LoadDomainFile(filepath.Join(dir, name+".list"))
+	if err != nil {
+		return 0
+	}
+	return ds.Len()
 }
 
 // AddAdBlockExtra 添加 GitHub 托管的自定义域名列表；验证并下载成功后才落盘。
@@ -124,6 +134,14 @@ func ruleSetUpdated(name string) int64 {
 
 // SetAdBlockExtra 开启或关闭一个附加列表。列表在加锁前下载：热重载只读缓存。
 func (m *Manager) SetAdBlockExtra(key string, on bool) (string, error) {
+	if _, ok := config.AdBlockExtraByKey(key); ok {
+		return "所有广告来源统一由「红果去广告」总开关控制；请在广告拦截页启停", nil
+	}
+	for _, x := range m.Cfg.AdBlock.MergedExtras {
+		if x.Key == key {
+			return "「" + x.Name + "」属于红果去广告统一规则，不能单独启停；请使用广告拦截总开关", nil
+		}
+	}
 	x, ok := config.AdBlockExtraByKey(key)
 	if !ok {
 		return "", fmt.Errorf("未知的附加列表 %q", key)

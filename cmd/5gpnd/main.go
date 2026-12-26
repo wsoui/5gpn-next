@@ -155,7 +155,28 @@ func loadRuleSets(cfg *config.Config, eng *policy.Engine) error {
 	defer cancel()
 
 	mergedAd := ruleset.NewDomainSet()
-	mergeAd := cfg.AdBlock.Enabled && (len(cfg.AdBlock.CustomExtras) > 0 || len(cfg.AdBlock.MergedExtras) > 0)
+	mergeAd := cfg.AdBlock.Enabled
+	if mergeAd {
+		for _, source := range cfg.AdBlockSources() {
+			name := config.AdBlockExtraRuleSet(source.Key)
+			p, cached := f.Cached(name)
+			if !cached {
+				var fetchErr error
+				p, fetchErr = f.Fetch(ctx, name, source.URL)
+				if fetchErr != nil {
+					log.Printf("警告: 广告来源 %s 载入失败: %v", source.Name, fetchErr)
+					continue
+				}
+			}
+			ds, err := ruleset.LoadDomainFileCached(p)
+			if err != nil {
+				log.Printf("警告: 广告来源 %s 解析失败: %v", source.Name, err)
+				continue
+			}
+			mergedAd.Merge(ds)
+			log.Printf("红果去广告来源 %s: %d 条域名", source.Name, ds.Len())
+		}
+	}
 	for _, rs := range cfg.EffectiveRuleSets() {
 		src := rs.Path
 		if src == "" {
@@ -190,7 +211,7 @@ func loadRuleSets(cfg *config.Config, eng *policy.Engine) error {
 				log.Printf("警告: 解析域名规则集 %s 失败: %v", rs.Name, err)
 				continue
 			}
-			if mergeAd && (rs.Name == config.AdBlockRuleSetName || rs.Name == "ad-block-base" || strings.HasPrefix(rs.Name, config.AdBlockRuleSetName+"-custom-")) {
+			if mergeAd && (rs.Name == config.AdBlockRuleSetName || strings.HasPrefix(rs.Name, config.AdBlockRuleSetName+"-")) {
 				mergedAd.Merge(ds)
 				continue
 			}

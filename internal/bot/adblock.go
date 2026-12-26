@@ -65,9 +65,9 @@ func (b *Bot) showAdBlock(ctx context.Context, v view) {
 	}
 	sb.WriteString("\n<i>只拦 DNS 查询；视频内广告、信息流广告和写死 IP 的 App 拦不到。</i>")
 
-	extraLabel := "附加列表"
-	if names, _ := extrasOn(ad.Extras); len(names) > 0 {
-		extraLabel = fmt.Sprintf("附加列表（%d）", len(names))
+	extraLabel := "规则来源"
+	if len(ad.Extras) > 0 {
+		extraLabel = fmt.Sprintf("规则来源（%d）", len(ad.Extras))
 	}
 	suspectLabel := "疑似漏网"
 	if len(suspects) > 0 {
@@ -142,42 +142,30 @@ func (b *Bot) showAdExtras(ctx context.Context, v view, extra string) {
 	ad := b.Manager.Status(b.Version).AdBlock
 
 	var sb strings.Builder
-	sb.WriteString(head("shield", "附加列表"))
-	sb.WriteString("<i>按自己的设备勾选，主规则 anti-AD 始终生效；列表每天自动更新。</i>\n")
+	sb.WriteString(head("shield", "红果去广告 · 规则来源"))
+	sb.WriteString("<i>以下来源统一并入「红果去广告」，由广告拦截总开关统一启停；每个来源仍单独检查更新。</i>\n")
 	var lines strings.Builder
 	for i, x := range ad.Extras {
 		if i > 0 {
 			lines.WriteString("\n")
 		}
-		mark := "○"
-		if x.Enabled {
-			mark = "●"
-		}
-		fmt.Fprintf(&lines, "%s <b>%s</b>", mark, esc(x.Name))
+		fmt.Fprintf(&lines, "• <b>%s</b>", esc(x.Name))
 		if x.Enabled && x.Domains > 0 {
 			fmt.Fprintf(&lines, "　%s 条", groupDigits(x.Domains))
 		}
-		fmt.Fprintf(&lines, "\n　<i>%s</i>", esc(x.Desc))
-		if x.Warn != "" {
-			fmt.Fprintf(&lines, "\n　%s %s", ic("warn"), esc(x.Warn))
+		if x.Desc != "" {
+			fmt.Fprintf(&lines, "\n　<i>%s</i>", esc(x.Desc))
 		}
 	}
 	sb.WriteString(card(lines.String()))
-	if !ad.Enabled {
-		sb.WriteString(note("warn", "广告拦截未开启，勾选的列表会在开启后生效。"))
+	if ad.Enabled {
+		sb.WriteString(note("ok", "红果去广告总开关：已开启"))
+	} else {
+		sb.WriteString(note("warn", "红果去广告总开关：已关闭"))
 	}
 	sb.WriteString(extra)
 
-	var bs []btn
-	for _, x := range ad.Extras {
-		e := btn{Text: "○ " + x.Name, Data: "ad_extra:" + x.Key}
-		if x.Enabled {
-			e = btn{Text: "● " + x.Name, Data: "ad_extra:" + x.Key, Style: "primary"}
-		}
-		bs = append(bs, e)
-	}
-	bs = append(bs, btn{Text: "导入规则", Data: "ad_extra_import"})
-	rows := grid(2, bs)
+	rows := [][]btn{{{Text: "导入规则来源", Data: "ad_extra_import"}}}
 	rows = append(rows, navRow("adblock"))
 	b.render(ctx, v, sb.String(), inlineKeyboard(rows...))
 }

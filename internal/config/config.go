@@ -282,6 +282,24 @@ func (c *Config) AdBlockExtrasOn() []AdBlockExtra {
 	return out
 }
 
+// AdBlockSources 返回全部内置和导入广告来源；统一由广告总开关管理。
+func (c *Config) AdBlockSources() []AdBlockExtra {
+	out := []AdBlockExtra{{Key: "anti-ad", Name: "anti-AD", Desc: "通用广告与跟踪域名", URL: c.AdBlockURLOrDefault()}}
+	seen := make(map[string]bool, len(out))
+	for _, x := range out {
+		seen[x.Key] = true
+	}
+	for _, group := range [][]CustomAdBlockExtra{c.AdBlock.CustomExtras, c.AdBlock.MergedExtras} {
+		for _, x := range group {
+			if !seen[x.Key] {
+				seen[x.Key] = true
+				out = append(out, AdBlockExtra{Key: x.Key, Name: x.Name, URL: x.URL})
+			}
+		}
+	}
+	return out
+}
+
 // AdBlockURLOrDefault 返回实际使用的规则源。
 func (c *Config) AdBlockURLOrDefault() string {
 	if c.AdBlock.URL != "" {
@@ -306,9 +324,6 @@ func (c *Config) BuiltinAdBlock() []string {
 		out = append(out, "DOMAIN-SUFFIX,"+d+",direct")
 	}
 	out = append(out, "RULE-SET,"+AdBlockRuleSetName+",block")
-	for _, x := range c.AdBlockExtrasOn() {
-		out = append(out, "RULE-SET,"+AdBlockExtraRuleSet(x.Key)+",block")
-	}
 	return out
 }
 
@@ -335,22 +350,17 @@ func (c *Config) EffectiveRuleSets() []RuleSetConfig {
 			IntervalHours: 24,
 		})
 	}
+	// All ad sources retain their own refresh and status records. The runtime
+	// merges their contents into the single ad-block policy set.
 	if c.AdBlock.Enabled {
-		for _, x := range c.AdBlockExtrasOn() {
-			if name := AdBlockExtraRuleSet(x.Key); !has(name) {
+		for _, x := range c.AdBlockSources() {
+			name := AdBlockExtraRuleSet(x.Key)
+			if !has(name) {
 				out = append(out, RuleSetConfig{Name: name, Kind: "domain", URL: x.URL, IntervalHours: 24})
 			}
 		}
 	}
-	for _, x := range c.AdBlock.CustomExtras {
-		if !has(AdBlockExtraRuleSet(x.Key)) {
-			out = append(out, RuleSetConfig{Name: AdBlockExtraRuleSet(x.Key), Kind: "domain", URL: x.URL, IntervalHours: 24})
-		}
-	}
-	for _, x := range c.AdBlock.MergedExtras {
-		out = append(out, RuleSetConfig{Name: AdBlockExtraRuleSet(x.Key), Kind: "domain", URL: x.URL, IntervalHours: 24})
-	}
-	// 应用清单只在启用时下载，与广告规则同理不写进 rulesets 数组。
+	// 应用清单只在启用时下载。
 	for _, a := range apps.All() {
 		if c.Apps[a.Key] == "" {
 			continue

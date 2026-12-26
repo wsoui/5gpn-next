@@ -2,10 +2,9 @@ package manage
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -113,7 +112,7 @@ func TestDNSLogEvictsOldestWhenFull(t *testing.T) {
 	}
 }
 
-// 附加列表在管理锁之外下载；下载失败时不开启，并告诉用户原因。
+// 广告来源统一由红果去广告总开关控制，来源不能单独启停。
 func TestSetAdBlockExtraPrefetchesAndPersists(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.json")
@@ -127,12 +126,8 @@ func TestSetAdBlockExtraPrefetchesAndPersists(t *testing.T) {
 	if _, err := m.SetAdBlockExtra("nope", true); err == nil {
 		t.Fatal("未知列表应报错")
 	}
-	m.FetchRuleSet = func(context.Context, string, string) error { return errors.New("网络不可达") }
-	if _, err := m.SetAdBlockExtra("xiaomi", true); err == nil {
-		t.Fatal("下载失败时不应开启")
-	}
-	if len(m.Cfg.AdBlock.Extras) != 0 {
-		t.Fatalf("下载失败后配置不应变化: %v", m.Cfg.AdBlock.Extras)
+	if msg, err := m.SetAdBlockExtra("xiaomi", true); err != nil || !strings.Contains(msg, "统一") {
+		t.Fatalf("来源应拒绝单独启停: %q, %v", msg, err)
 	}
 
 	var fetched []string
@@ -145,43 +140,22 @@ func TestSetAdBlockExtraPrefetchesAndPersists(t *testing.T) {
 		fetched = append(fetched, name)
 		return nil
 	}
-	for _, k := range []string{"apple", "xiaomi"} {
-		if _, err := m.SetAdBlockExtra(k, true); err != nil {
-			t.Fatal(err)
-		}
+	if len(fetched) != 0 {
+		t.Fatalf("来源切换不应触发独立下载: %v", fetched)
 	}
-	if len(fetched) != 2 || fetched[0] != "ad-block-apple" {
-		t.Fatalf("应预取对应规则集: %v", fetched)
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
+	if _, err := os.ReadFile(path); err != nil {
 		t.Fatal(err)
 	}
-	var saved struct {
-		AdBlock struct {
-			Extras []string `json:"extras"`
-		} `json:"ad_block"`
-	}
-	if err := json.Unmarshal(raw, &saved); err != nil {
-		t.Fatal(err)
-	}
-	if got := saved.AdBlock.Extras; len(got) != 2 || got[0] != "xiaomi" || got[1] != "apple" {
-		t.Fatalf("应按目录顺序落盘: %v", got)
+	if len(m.Cfg.AdBlock.Extras) != 0 {
+		t.Fatalf("统一模式不应落盘独立来源开关: %v", m.Cfg.AdBlock.Extras)
 	}
 	if _, err := m.SetAdBlockExtra("xiaomi", false); err != nil {
 		t.Fatal(err)
 	}
 	st := m.Status("v")
-	on := 0
 	for _, x := range st.AdBlock.Extras {
-		if x.Enabled {
-			on++
-			if x.Key != "apple" {
-				t.Errorf("只应剩苹果开启: %+v", x)
-			}
+		if !x.Enabled {
+			t.Fatalf("来源状态必须跟随总开关: %+v", st.AdBlock.Extras)
 		}
-	}
-	if on != 1 || len(st.AdBlock.Extras) != len(config.AdBlockExtras) {
-		t.Fatalf("状态应列出全部附加列表: %+v", st.AdBlock.Extras)
 	}
 }
