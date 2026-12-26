@@ -384,3 +384,12 @@ GEOIP,cn,direct
 **[⬆ 回到顶部](#top)**
 
 </div>
+
+### Telegram Bot 专用代理
+
+可为管理 Bot 单独设置 `FIVEGPN_BOT_PROXY_URL=socks5h://用户:密码@主机:端口`。
+此变量仅作用于 Bot 客户端对 `api.telegram.org` 的请求，不修改全局 HTTP 客户端、
+默认出口或用户分流规则。未配置时保持原行为；代理配置无效时 Telegram 请求失败，
+不会静默回落直连。建议使用受限权限的 systemd `EnvironmentFile` 保存凭据，
+不要把真实账号密码提交到仓库。SOCKS 本身不加密，应经 WireGuard 等加密隧道访问，
+服务只监听隧道地址并启用认证。

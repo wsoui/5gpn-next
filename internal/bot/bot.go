@@ -89,7 +89,7 @@ func New(token string, admins []int64, m *manage.Manager, version string) *Bot {
 		Admins:    admins,
 		Manager:   m,
 		Version:   version,
-		client:    &http.Client{Timeout: 70 * time.Second},
+		client:    newBotHTTPClient(),
 		apiBase:   "https://api.telegram.org",
 		state:     stateDir,
 		pending:   make(map[int64]string),
