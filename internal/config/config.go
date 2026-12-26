@@ -289,6 +289,12 @@ func (c *Config) AdBlockSources() []AdBlockExtra {
 	for _, x := range out {
 		seen[x.Key] = true
 	}
+	for _, x := range AdBlockExtras {
+		if !seen[x.Key] {
+			seen[x.Key] = true
+			out = append(out, x)
+		}
+	}
 	for _, group := range [][]CustomAdBlockExtra{c.AdBlock.CustomExtras, c.AdBlock.MergedExtras} {
 		for _, x := range group {
 			if !seen[x.Key] {

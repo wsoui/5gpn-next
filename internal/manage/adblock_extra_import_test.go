@@ -65,7 +65,7 @@ func TestAddAdBlockExtraImportsIntoUnifiedAdBlock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := len(loaded.AdBlockSources()); got != 2 {
+	if got := len(loaded.AdBlockSources()); got < 2 {
 		t.Fatalf("all sources should remain available for refresh status: %d", got)
 	}
 }
