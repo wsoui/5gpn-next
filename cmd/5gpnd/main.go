@@ -215,7 +215,16 @@ func loadRuleSets(cfg *config.Config, eng *policy.Engine) error {
 				log.Printf("警告: 解析域名规则集 %s 失败: %v", rs.Name, err)
 				continue
 			}
-			if mergeRedfruit && rs.Name == redfruitRuleSetName {
+			redfruitSource := false
+			if mergeRedfruit {
+				for _, source := range cfg.AdBlock.RedfruitExtras {
+					if rs.Name == config.AdBlockExtraRuleSet(source.Key) {
+						redfruitSource = true
+						break
+					}
+				}
+			}
+			if mergeRedfruit && (rs.Name == redfruitRuleSetName || redfruitSource) {
 				redfruit.Merge(ds)
 				continue
 			}
