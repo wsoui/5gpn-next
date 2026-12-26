@@ -23,6 +23,12 @@ func newBotHTTPClient() *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	// Keep long polling on an independent HTTP/1.1 stream across SOCKS relays.
 	transport.ForceAttemptHTTP2 = false
+	if transport.TLSClientConfig != nil {
+		transport.TLSClientConfig = transport.TLSClientConfig.Clone()
+	} else {
+		transport.TLSClientConfig = &tls.Config{}
+	}
+	transport.TLSClientConfig.NextProtos = []string{"http/1.1"}
 	transport.TLSNextProto = make(map[string]func(string, *tls.Conn) http.RoundTripper)
 	transport.ResponseHeaderTimeout = 40 * time.Second
 	originalProxy := transport.Proxy

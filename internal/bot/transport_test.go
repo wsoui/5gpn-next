@@ -14,6 +14,9 @@ func TestBotProxyIsIsolated(t *testing.T) {
 		t.Fatal("timeout changed")
 	}
 	tr := c.Transport.(*http.Transport)
+	if tr.TLSClientConfig == nil || len(tr.TLSClientConfig.NextProtos) != 1 || tr.TLSClientConfig.NextProtos[0] != "http/1.1" {
+		t.Fatal("TLS protocol negotiation not isolated")
+	}
 	if tr.ForceAttemptHTTP2 || tr.TLSNextProto == nil || tr.ResponseHeaderTimeout != 40*time.Second {
 		t.Fatal("relay long poll transport settings missing")
 	}
