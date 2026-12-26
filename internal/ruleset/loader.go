@@ -71,10 +71,16 @@ type Fetcher struct {
 
 // NewFetcher 构造 Fetcher。
 func NewFetcher(cacheDir string) *Fetcher {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	// Rule sources must not inherit the process-wide proxy: production's
+	// Telegram relay only accepts api.telegram.org and returns 403 for other
+	// CONNECT targets. Keep rules on the normal direct transport path.
+	transport.Proxy = nil
 	return &Fetcher{
 		CacheDir: cacheDir,
 		Client: &http.Client{
-			Timeout: 60 * time.Second,
+			Timeout:   60 * time.Second,
+			Transport: transport,
 		},
 	}
 }

@@ -159,6 +159,25 @@ func TestFetchWrapperStillWorks(t *testing.T) {
 	}
 }
 
+func TestFetcherBypassesProcessProxy(t *testing.T) {
+	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:1")
+	t.Setenv("https_proxy", "http://127.0.0.1:1")
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("example.com\n"))
+	}))
+	defer srv.Close()
+
+	f := NewFetcher(t.TempDir())
+	transport, ok := f.Client.Transport.(*http.Transport)
+	if !ok || transport.Proxy != nil {
+		t.Fatal("rule fetcher must bypass the process-wide proxy")
+	}
+	if _, err := f.Fetch(context.Background(), "test", srv.URL); err != nil {
+		t.Fatalf("rule fetch unexpectedly used proxy environment: %v", err)
+	}
+}
+
 // TestFetchRecordsStatus 每次检查都记入状态文件：失败累计次数，成功清零。
 func TestFetchRecordsStatus(t *testing.T) {
 	dir := t.TempDir()
