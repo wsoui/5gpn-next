@@ -73,7 +73,7 @@ func (b *Bot) showAdBlock(ctx context.Context, v view) {
 	if len(suspects) > 0 {
 		suspectLabel = fmt.Sprintf("疑似漏网（%d）", len(suspects))
 	}
-	rows = append(rows, []btn{{Text: extraLabel, Data: "ad_extras"}, {Text: "红果去广告", Data: "redfruit"}, {Text: suspectLabel, Data: "ad_suspects", Icon: "probe"}})
+	rows = append(rows, []btn{{Text: extraLabel, Data: "ad_extras"}, {Text: suspectLabel, Data: "ad_suspects", Icon: "probe"}})
 	if ad.Enabled {
 		second := []btn{{Text: "白名单", Data: "ad_allow_list"}}
 		if ad.Domains == 0 {
@@ -176,7 +176,12 @@ func (b *Bot) showAdExtras(ctx context.Context, v view, extra string) {
 		}
 		bs = append(bs, e)
 	}
-	bs = append(bs, btn{Text: "导入规则", Data: "ad_extra_import"})
+	if hasRedfruit(ad.Extras) {
+		bs = append(bs, btn{Text: "● 红果去广告", Data: "redfruit_toggle", Style: "primary"})
+	} else {
+		bs = append(bs, btn{Text: "○ 红果去广告", Data: "redfruit_toggle"})
+	}
+	bs = append(bs, btn{Text: "导入规则", Data: "ad_extra_import"}, btn{Text: "导入红果规则", Data: "redfruit_import"})
 	rows := grid(2, bs)
 	rows = append(rows, navRow("adblock"))
 	b.render(ctx, v, sb.String(), inlineKeyboard(rows...))
