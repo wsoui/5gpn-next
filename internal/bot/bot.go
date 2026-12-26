@@ -234,7 +234,7 @@ func (b *Bot) api(ctx context.Context, method string, params url.Values) ([]byte
 
 func (b *Bot) getUpdates(ctx context.Context) ([]update, error) {
 	p := url.Values{}
-	p.Set("timeout", "50")
+	p.Set("timeout", "20")
 	p.Set("offset", strconv.FormatInt(b.offset, 10))
 	p.Set("allowed_updates", `["message","callback_query"]`)
 	raw, err := b.api(ctx, "getUpdates", p)

@@ -14,6 +14,9 @@ func TestBotProxyIsIsolated(t *testing.T) {
 		t.Fatal("timeout changed")
 	}
 	tr := c.Transport.(*http.Transport)
+	if tr.ForceAttemptHTTP2 || tr.TLSNextProto == nil || tr.ResponseHeaderTimeout != 40*time.Second {
+		t.Fatal("relay long poll transport settings missing")
+	}
 	req, _ := http.NewRequest("POST", "https://api.telegram.org/botTEST/getUpdates", nil)
 	p, err := tr.Proxy(req)
 	if err != nil || p == nil || p.Host != "10.77.77.1:1080" || p.Scheme != "socks5h" {
