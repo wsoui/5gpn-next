@@ -225,7 +225,8 @@ type AdBlockConfig struct {
 	RedfruitEnabled bool `json:"redfruit_enabled,omitempty"`
 	// RedfruitExtras 保存红果 GitHub 规则来源。
 	RedfruitExtras []CustomAdBlockExtra `json:"redfruit_extras,omitempty"`
-	MergedExtras   []CustomAdBlockExtra `json:"merged_extras,omitempty"`
+	// MergedExtras 保留上一版 fork 的兼容来源，读取时迁移到对应列表。
+	MergedExtras []CustomAdBlockExtra `json:"merged_extras,omitempty"`
 }
 
 // CustomAdBlockExtra 是由用户提供 URL 的附加拦截列表。
@@ -300,6 +301,9 @@ func (c *Config) AdBlockExtrasOn() []AdBlockExtra {
 		if x.Enabled {
 			out = append(out, AdBlockExtra{Key: x.Key, Name: x.Name, URL: x.URL})
 		}
+	}
+	for _, x := range c.AdBlock.MergedExtras {
+		out = append(out, AdBlockExtra{Key: x.Key, Name: x.Name, URL: x.URL})
 	}
 	if c.AdBlock.RedfruitEnabled && len(c.AdBlock.RedfruitExtras) > 0 {
 		out = append(out, AdBlockExtra{Key: "redfruit", Name: "红果去广告", Desc: "GitHub 红果去广告规则集合"})
@@ -377,6 +381,13 @@ func (c *Config) EffectiveRuleSets() []RuleSetConfig {
 	}
 	if c.AdBlock.Enabled && c.AdBlock.RedfruitEnabled {
 		for _, x := range c.AdBlock.RedfruitExtras {
+			if !has(AdBlockExtraRuleSet(x.Key)) {
+				out = append(out, RuleSetConfig{Name: AdBlockExtraRuleSet(x.Key), Kind: "domain", URL: x.URL, IntervalHours: 24})
+			}
+		}
+	}
+	if c.AdBlock.Enabled {
+		for _, x := range c.AdBlock.MergedExtras {
 			if !has(AdBlockExtraRuleSet(x.Key)) {
 				out = append(out, RuleSetConfig{Name: AdBlockExtraRuleSet(x.Key), Kind: "domain", URL: x.URL, IntervalHours: 24})
 			}
@@ -665,6 +676,7 @@ func Load(path string) (*Config, error) {
 			c.AdBlock.RedfruitExtras = append(c.AdBlock.RedfruitExtras, source)
 			c.AdBlock.RedfruitEnabled = true
 		} else {
+			// Preserve the previous merged behavior; these lists followed the ad blocker.
 			source.Enabled = true
 			c.AdBlock.CustomExtras = append(c.AdBlock.CustomExtras, source)
 		}

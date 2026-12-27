@@ -61,6 +61,13 @@ func (m *Manager) adBlockExtrasLocked() []AdBlockExtraStatus {
 		}
 		out = append(out, st)
 	}
+	for _, x := range m.Cfg.AdBlock.MergedExtras {
+		st := AdBlockExtraStatus{AdBlockExtra: config.AdBlockExtra{Key: x.Key, Name: x.Name, URL: x.URL}, Enabled: x.Enabled}
+		if st.Enabled && m.Policy != nil {
+			st.Domains = m.Policy.DomainSetLen(config.AdBlockExtraRuleSet(x.Key))
+		}
+		out = append(out, st)
+	}
 	return out
 }
 
@@ -209,6 +216,15 @@ func (m *Manager) SetAdBlockExtra(key string, on bool) (string, error) {
 			foundCustom = true
 			m.Cfg.AdBlock.CustomExtras[i].Enabled = on
 			break
+		}
+	}
+	if !ok && !foundCustom {
+		for i := range m.Cfg.AdBlock.MergedExtras {
+			if m.Cfg.AdBlock.MergedExtras[i].Key == key {
+				foundCustom = true
+				m.Cfg.AdBlock.MergedExtras[i].Enabled = on
+				break
+			}
 		}
 	}
 	if !ok && !foundCustom {
