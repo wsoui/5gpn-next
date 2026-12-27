@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/w0ven/5gpn-next/internal/config"
 )
 
 func TestAdExtraImportPromptAndInput(t *testing.T) {
@@ -33,7 +35,12 @@ func TestAdExtraImportPromptAndInput(t *testing.T) {
 }
 
 func TestRedfruitLivesInsideAdExtras(t *testing.T) {
-	b, tg, _ := newTestBot(t)
+	b, tg, mgr := newTestBot(t)
+	mgr.Cfg.AdBlock.RedfruitEnabled = true
+	mgr.Cfg.AdBlock.RedfruitExtras = []config.CustomAdBlockExtra{{Key: "custom-red", Name: "红果去广告", URL: "https://example.com/redfruit.txt"}}
+	mgr.Cfg.AdBlock.CustomExtras = nil
+	mgr.Cfg.AdBlock.MergedExtras = nil
+	mgr.Cfg.AdBlock.Extras = nil
 	ctx := context.Background()
 	b.screens[admin] = 50
 	b.handle(ctx, press(50, "adblock"))
@@ -43,14 +50,19 @@ func TestRedfruitLivesInsideAdExtras(t *testing.T) {
 		}
 	}
 	b.handle(ctx, press(50, "ad_extras"))
+	calls := tg.take()
 	found := false
-	for _, c := range tg.take() {
+	for _, c := range calls {
 		if c.method == "editMessageText" && strings.Contains(c.p.Get("reply_markup"), `"callback_data":"redfruit_toggle"`) {
 			found = true
 		}
 	}
 	if !found {
 		t.Fatal("附加规则页缺少红果开关")
+	}
+	redfruitButtons := strings.Count(callsMarkup(calls), `"callback_data":"redfruit_toggle"`)
+	if redfruitButtons != 1 {
+		t.Fatalf("附加规则页红果按钮数=%d，want 1", redfruitButtons)
 	}
 	b.handle(ctx, press(50, "redfruit_import"))
 	if pending, ok := b.pending[admin]; !ok || pending != "redfruit_import" {
@@ -65,4 +77,12 @@ func TestRedfruitLivesInsideAdExtras(t *testing.T) {
 	if !foundPrompt {
 		t.Fatal("红果导入提示没有显示")
 	}
+}
+
+func callsMarkup(calls []tgCall) string {
+	var all strings.Builder
+	for _, c := range calls {
+		all.WriteString(c.p.Get("reply_markup"))
+	}
+	return all.String()
 }

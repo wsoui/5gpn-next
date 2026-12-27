@@ -170,6 +170,9 @@ func (b *Bot) showAdExtras(ctx context.Context, v view, extra string) {
 
 	var bs []btn
 	for _, x := range ad.Extras {
+		if x.Key == "redfruit" {
+			continue
+		}
 		e := btn{Text: "○ " + x.Name, Data: "ad_extra:" + x.Key}
 		if x.Enabled {
 			e = btn{Text: "● " + x.Name, Data: "ad_extra:" + x.Key, Style: "primary"}
