@@ -1,6 +1,7 @@
 package config
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -105,6 +106,45 @@ func TestAdBlockRespectsExplicitRuleSet(t *testing.T) {
 	}
 	if n != 1 {
 		t.Fatalf("ruleset duplicated %d times", n)
+	}
+}
+
+func TestMergedExtrasRemainEnabledAndMigrateBySource(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	cfg := Default()
+	cfg.Gateway.CertFile = filepath.Join(dir, "cert.pem")
+	cfg.Gateway.KeyFile = filepath.Join(dir, "key.pem")
+	cfg.DNS.Enabled = false
+	cfg.AdBlock.Enabled = true
+	cfg.AdBlock.MergedExtras = []CustomAdBlockExtra{
+		{Key: "custom-old", Name: "old list", URL: "https://raw.githubusercontent.com/acme/rules/main/ads.txt"},
+		{Key: "custom-red", Name: "red list", URL: "https://raw.githubusercontent.com/abclq/home-dns-adblock/main/dist/domains.txt"},
+	}
+	if err := cfg.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.AdBlock.MergedExtras != nil {
+		t.Fatalf("legacy list not cleared: %+v", got.AdBlock.MergedExtras)
+	}
+	if len(got.AdBlock.CustomExtras) != 1 || !got.AdBlock.CustomExtras[0].Enabled || len(got.AdBlock.RedfruitExtras) != 1 || !got.AdBlock.RedfruitEnabled {
+		t.Fatalf("legacy sources not preserved: %+v", got.AdBlock)
+	}
+	sets := map[string]bool{}
+	for _, rs := range got.EffectiveRuleSets() {
+		sets[rs.Name] = true
+	}
+	for _, name := range []string{"ad-block-custom-old", "ad-block-custom-red"} {
+		if !sets[name] {
+			t.Errorf("legacy ruleset %s missing: %v", name, sets)
+		}
+	}
+	if !strings.Contains(strings.Join(got.BuiltinAdBlock(), "\n"), "RULE-SET,ad-block-redfruit,block") {
+		t.Fatalf("redfruit builtin rule missing: %v", got.BuiltinAdBlock())
 	}
 }
 

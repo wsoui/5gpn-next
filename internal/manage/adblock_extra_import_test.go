@@ -123,3 +123,23 @@ func TestAddHomeDNSAdblockUsesFriendlyName(t *testing.T) {
 		t.Fatalf("redfruit rule not categorized/enabled: %+v", cfg.AdBlock.RedfruitExtras)
 	}
 }
+
+func TestLegacyMergedExtraStatusAndToggle(t *testing.T) {
+	dir := t.TempDir()
+	cfg := config.Default()
+	cfg.AdBlock.Enabled = true
+	cfg.AdBlock.MergedExtras = []config.CustomAdBlockExtra{{Key: "custom-old", Name: "old", URL: "https://raw.githubusercontent.com/acme/rules/main/ads.txt", Enabled: true}}
+	m := New(filepath.Join(dir, "config.json"), cfg, policy.New(), egress.NewRegistry())
+	m.Reload = func() (*policy.Engine, *egress.Registry, error) { return policy.New(), egress.NewRegistry(), nil }
+	m.FetchRuleSet = func(context.Context, string, string) error { return nil }
+	status := m.Status("").AdBlock.Extras
+	if len(status) != len(config.AdBlockExtras)+1 || !status[len(status)-1].Enabled {
+		t.Fatalf("legacy custom rule not shown enabled: %+v", status)
+	}
+	if _, err := m.SetAdBlockExtra("custom-old", false); err != nil {
+		t.Fatal(err)
+	}
+	if m.Cfg.AdBlock.MergedExtras[0].Enabled {
+		t.Fatal("legacy custom rule toggle did not turn off")
+	}
+}

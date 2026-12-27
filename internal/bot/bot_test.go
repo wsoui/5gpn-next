@@ -281,7 +281,7 @@ func TestScreensAreWellFormed(t *testing.T) {
 		"egress", "egress_info:DIRECT", "del_egress_ask:DIRECT", "ask_egress_add",
 		"rules", "rules_builtin", "ask_rule_add", "rule_del_menu", "rulesets", "panel_login",
 		"apps", "app:youtube", "app:claude",
-		"adblock", "ad_allow_list", "ask_ad_allow", "ad_extras", "ad_suspects",
+		"adblock", "ad_allow_list", "ask_ad_allow", "ad_extras", "redfruit", "ad_suspects",
 		"probe", "client", "update", "update_settings", "update_history",
 		"ask_update_interval", "ask_monitor_after", "rename_egress:DIRECT",
 	} {

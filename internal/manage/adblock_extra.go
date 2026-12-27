@@ -218,13 +218,11 @@ func (m *Manager) SetAdBlockExtra(key string, on bool) (string, error) {
 			break
 		}
 	}
-	if !ok && !foundCustom {
-		for i := range m.Cfg.AdBlock.MergedExtras {
-			if m.Cfg.AdBlock.MergedExtras[i].Key == key {
-				foundCustom = true
-				m.Cfg.AdBlock.MergedExtras[i].Enabled = on
-				break
-			}
+	for i := range m.Cfg.AdBlock.MergedExtras {
+		if m.Cfg.AdBlock.MergedExtras[i].Key == key {
+			foundCustom = true
+			m.Cfg.AdBlock.MergedExtras[i].Enabled = on
+			break
 		}
 	}
 	if !ok && !foundCustom {
