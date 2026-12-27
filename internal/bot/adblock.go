@@ -73,7 +73,7 @@ func (b *Bot) showAdBlock(ctx context.Context, v view) {
 	if len(suspects) > 0 {
 		suspectLabel = fmt.Sprintf("疑似漏网（%d）", len(suspects))
 	}
-	rows = append(rows, []btn{{Text: extraLabel, Data: "ad_extras"}, {Text: "红果去广告", Data: "redfruit"}, {Text: suspectLabel, Data: "ad_suspects", Icon: "probe"}})
+	rows = append(rows, []btn{{Text: extraLabel, Data: "ad_extras"}, {Text: suspectLabel, Data: "ad_suspects", Icon: "probe"}})
 	if ad.Enabled {
 		second := []btn{{Text: "白名单", Data: "ad_allow_list"}}
 		if ad.Domains == 0 {
@@ -170,14 +170,16 @@ func (b *Bot) showAdExtras(ctx context.Context, v view, extra string) {
 
 	var bs []btn
 	for _, x := range ad.Extras {
-		if x.Key == "redfruit" {
-			continue
-		}
 		e := btn{Text: "○ " + x.Name, Data: "ad_extra:" + x.Key}
 		if x.Enabled {
 			e = btn{Text: "● " + x.Name, Data: "ad_extra:" + x.Key, Style: "primary"}
 		}
 		bs = append(bs, e)
+	}
+	if hasRedfruit(ad.Extras) {
+		bs = append(bs, btn{Text: "● 红果去广告", Data: "redfruit_toggle", Style: "primary"})
+	} else {
+		bs = append(bs, btn{Text: "○ 红果去广告", Data: "redfruit_toggle"})
 	}
 	bs = append(bs, btn{Text: "导入规则", Data: "ad_extra_import"})
 	rows := grid(2, bs)
@@ -207,13 +209,13 @@ func (b *Bot) showRedfruit(ctx context.Context, v view, extra string) {
 }
 
 func (b *Bot) doRedfruitImport(ctx context.Context, v view, rawURL string) {
-	b.showRedfruit(ctx, v, note("loading", "正在验证并导入红果规则…"))
+	b.showAdExtras(ctx, v, note("loading", "正在验证并导入红果规则…"))
 	msg, err := b.Manager.AddAdBlockExtra(rawURL)
 	if err != nil {
-		b.ask(ctx, v, "redfruit_import", head("shield", "导入红果规则")+"发送 GitHub 规则文件链接。", "redfruit", esc(err.Error()))
+		b.ask(ctx, v, "redfruit_import", head("shield", "导入红果规则")+"发送 GitHub 规则文件链接。", "ad_extras", esc(err.Error()))
 		return
 	}
-	b.showRedfruit(ctx, v, note("ok", esc(msg)))
+	b.showAdExtras(ctx, v, note("ok", esc(msg)))
 }
 
 func hasRedfruit(xs []manage.AdBlockExtraStatus) bool {

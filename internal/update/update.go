@@ -444,6 +444,10 @@ func short(s string) string {
 
 // Newer 比较语义化版本，判断 a 是否比 b 新。
 func Newer(a, b string) bool {
+	// SemVer build metadata after '+' never affects precedence. Strip it before
+	// parseVer, which also splits the release prerelease suffix.
+	a = strings.SplitN(strings.TrimSpace(a), "+", 2)[0]
+	b = strings.SplitN(strings.TrimSpace(b), "+", 2)[0]
 	pa, sa := parseVer(a)
 	pb, sb := parseVer(b)
 	for i := 0; i < 3; i++ {
@@ -451,22 +455,12 @@ func Newer(a, b string) bool {
 			return pa[i] > pb[i]
 		}
 	}
-	// 主版本相同：无预发布后缀者更新
+	// 主版本相同：正式版高于预发布版。
 	if sa == "" && sb != "" {
 		return true
 	}
 	if sa != "" && sb == "" {
 		return false
-	}
-	// Build metadata (introduced by '+') identifies a downstream build of the
-	// same release and does not affect SemVer precedence. Without this, a local
-	// suffix such as '+wsoui.<sha>' sorts after the upstream release and causes
-	// the update checker to offer the same release again.
-	if i := strings.IndexByte(sa, '+'); i >= 0 {
-		sa = sa[:i]
-	}
-	if i := strings.IndexByte(sb, '+'); i >= 0 {
-		sb = sb[:i]
 	}
 	return sa > sb
 }

@@ -72,6 +72,8 @@ func TestReleaseBuildMetadataDoesNotMakeSameReleaseNewer(t *testing.T) {
 	for _, tc := range []struct{ candidate, current string }{
 		{"v0.13.38-anytls", "v0.13.38-anytls+build.41ed949"},
 		{"v0.13.38-anytls+other", "v0.13.38-anytls+build.41ed949"},
+		{"v0.13.42", "v0.13.42+fix.07495cd738795"},
+		{"v0.13.42+upstream.abc123", "v0.13.42+fix.07495cd738795"},
 	} {
 		if Newer(tc.candidate, tc.current) {
 			t.Errorf("Newer(%q, %q)=true, same release build metadata must not affect precedence", tc.candidate, tc.current)
@@ -79,5 +81,17 @@ func TestReleaseBuildMetadataDoesNotMakeSameReleaseNewer(t *testing.T) {
 	}
 	if !Newer("v0.13.39", "v0.13.38-anytls+build.41ed949") {
 		t.Fatal("a genuinely newer release should still compare newer")
+	}
+}
+
+func TestProductionBuildTagDoesNotRepeatReleaseNotification(t *testing.T) {
+	current := "v0.13.42+fix.07495cd738795"
+	for _, candidate := range []string{"v0.13.42", "v0.13.42+upstream.abc123"} {
+		if Newer(candidate, current) || Newer(current, candidate) {
+			t.Errorf("same release should compare equal: Newer(%q,%q)=%v Newer(reverse)=%v", candidate, current, Newer(candidate, current), Newer(current, candidate))
+		}
+	}
+	if !Newer("v0.13.43", current) {
+		t.Fatal("new release must remain detectable")
 	}
 }

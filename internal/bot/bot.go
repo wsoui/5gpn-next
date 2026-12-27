@@ -691,20 +691,20 @@ func (b *Bot) dispatch(ctx context.Context, v view, cmd string) {
 	case "ad_extras":
 		b.showAdExtras(ctx, v, "")
 	case "redfruit":
-		b.showRedfruit(ctx, v, "")
+		b.showAdExtras(ctx, v, "")
 	case "redfruit_toggle":
 		on := !hasRedfruit(b.Manager.Status(b.Version).AdBlock.Extras)
 		msg, err := b.Manager.SetAdBlockExtra("redfruit", on)
 		if err != nil {
 			b.ack(ctx, v, err.Error(), true)
-			b.showRedfruit(ctx, v, note("warn", esc(err.Error())))
+			b.showAdExtras(ctx, v, note("warn", esc(err.Error())))
 			return
 		}
 		b.ack(ctx, v, msg, false)
-		b.showRedfruit(ctx, v, "")
+		b.showAdExtras(ctx, v, "")
 	case "redfruit_import":
 		b.ask(ctx, v, "redfruit_import", head("shield", "导入红果规则")+
-			"发送 GitHub 规则文件链接；导入后归入红果去广告。", "redfruit")
+			"发送 GitHub 规则文件链接；导入后归入红果去广告。", "ad_extras")
 	case "ad_extra":
 		b.doAdExtra(ctx, v, arg)
 	case "ad_extra_import":
