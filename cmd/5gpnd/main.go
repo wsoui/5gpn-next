@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
 	"fmt"
@@ -153,6 +154,25 @@ func loadRuleSets(cfg *config.Config, eng *policy.Engine) error {
 	f := ruleset.NewFetcher(cacheDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
+	var redfruit *ruleset.DomainSet
+	if cfg.AdBlock.Enabled && cfg.AdBlock.RedfruitEnabled && len(cfg.AdBlock.RedfruitExtras) > 0 {
+		redfruit = ruleset.NewDomainSet()
+		for _, source := range cfg.AdBlock.RedfruitExtras {
+			name := config.AdBlockExtraRuleSet(source.Key)
+			p, ok := f.Cached(name)
+			if !ok {
+				var err error
+				p, err = f.Fetch(ctx, name, source.URL)
+				if err != nil {
+					log.Printf("警告: 红果来源 %s 载入失败: %v", source.Name, err)
+					continue
+				}
+			}
+			if err := addDomainFile(redfruit, p); err != nil {
+				log.Printf("警告: 红果来源 %s 解析失败: %v", source.Name, err)
+			}
+		}
+	}
 
 	for _, rs := range cfg.EffectiveRuleSets() {
 		src := rs.Path
@@ -188,6 +208,12 @@ func loadRuleSets(cfg *config.Config, eng *policy.Engine) error {
 				log.Printf("警告: 解析域名规则集 %s 失败: %v", rs.Name, err)
 				continue
 			}
+			if redfruit != nil && (strings.HasPrefix(rs.Name, config.AdBlockRuleSetName+"-custom-") || strings.HasPrefix(rs.Name, config.AdBlockRuleSetName+"-merged-")) {
+				if err := addDomainFile(redfruit, src); err != nil {
+					log.Printf("警告: 红果规则 %s 合并失败: %v", rs.Name, err)
+				}
+				continue
+			}
 			eng.RegisterDomainSet(rs.Name, ds)
 			log.Printf("规则集 %s: %d 条域名", rs.Name, ds.Len())
 		case "ipcidr":
@@ -202,7 +228,25 @@ func loadRuleSets(cfg *config.Config, eng *policy.Engine) error {
 			return fmt.Errorf("规则集 %s 类型未知: %s", rs.Name, rs.Kind)
 		}
 	}
+	if redfruit != nil {
+		eng.RegisterDomainSet("ad-block-redfruit", redfruit)
+		log.Printf("规则集 ad-block-redfruit（红果合并）: %d 条域名", redfruit.Len())
+	}
 	return nil
+}
+
+func addDomainFile(dst *ruleset.DomainSet, path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	s := bufio.NewScanner(f)
+	s.Buffer(make([]byte, 64*1024), 2*1024*1024)
+	for s.Scan() {
+		dst.AddRule(s.Text())
+	}
+	return s.Err()
 }
 
 // applyRules 把配置里的规则字符串编译进引擎。

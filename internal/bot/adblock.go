@@ -73,7 +73,7 @@ func (b *Bot) showAdBlock(ctx context.Context, v view) {
 	if len(suspects) > 0 {
 		suspectLabel = fmt.Sprintf("疑似漏网（%d）", len(suspects))
 	}
-	rows = append(rows, []btn{{Text: extraLabel, Data: "ad_extras"}, {Text: suspectLabel, Data: "ad_suspects", Icon: "probe"}})
+	rows = append(rows, []btn{{Text: extraLabel, Data: "ad_extras"}, {Text: "红果去广告", Data: "redfruit"}, {Text: suspectLabel, Data: "ad_suspects", Icon: "probe"}})
 	if ad.Enabled {
 		second := []btn{{Text: "白名单", Data: "ad_allow_list"}}
 		if ad.Domains == 0 {
@@ -170,6 +170,9 @@ func (b *Bot) showAdExtras(ctx context.Context, v view, extra string) {
 
 	var bs []btn
 	for _, x := range ad.Extras {
+		if x.Key == "redfruit" {
+			continue
+		}
 		e := btn{Text: "○ " + x.Name, Data: "ad_extra:" + x.Key}
 		if x.Enabled {
 			e = btn{Text: "● " + x.Name, Data: "ad_extra:" + x.Key, Style: "primary"}
@@ -180,6 +183,46 @@ func (b *Bot) showAdExtras(ctx context.Context, v view, extra string) {
 	rows := grid(2, bs)
 	rows = append(rows, navRow("adblock"))
 	b.render(ctx, v, sb.String(), inlineKeyboard(rows...))
+}
+
+func (b *Bot) showRedfruit(ctx context.Context, v view, extra string) {
+	ad := b.Manager.Status(b.Version).AdBlock
+	var sb strings.Builder
+	sb.WriteString(head("shield", "红果去广告"))
+	sb.WriteString("<i>红果规则单独控制，不影响普通附加规则。</i>\n")
+	for _, x := range ad.Extras {
+		if x.Key == "redfruit" {
+			fmt.Fprintf(&sb, "%s\n", card(fmt.Sprintf("条目：%s", groupDigits(x.Domains))))
+		}
+	}
+	if extra != "" {
+		sb.WriteString(extra)
+	}
+	label, style := "开启红果去广告", "success"
+	if hasRedfruit(ad.Extras) {
+		label, style = "关闭红果去广告", "danger"
+	}
+	rows := [][]btn{{{Text: label, Data: "redfruit_toggle", Style: style}}, {{Text: "导入红果规则", Data: "redfruit_import"}}, navRow("adblock")}
+	b.render(ctx, v, sb.String(), inlineKeyboard(rows...))
+}
+
+func (b *Bot) doRedfruitImport(ctx context.Context, v view, rawURL string) {
+	b.showRedfruit(ctx, v, note("loading", "正在验证并导入红果规则…"))
+	msg, err := b.Manager.AddAdBlockExtra(rawURL)
+	if err != nil {
+		b.ask(ctx, v, "redfruit_import", head("shield", "导入红果规则")+"发送 GitHub 规则文件链接。", "redfruit", esc(err.Error()))
+		return
+	}
+	b.showRedfruit(ctx, v, note("ok", esc(msg)))
+}
+
+func hasRedfruit(xs []manage.AdBlockExtraStatus) bool {
+	for _, x := range xs {
+		if x.Key == "redfruit" {
+			return x.Enabled
+		}
+	}
+	return false
 }
 
 func (b *Bot) doAdExtraImport(ctx context.Context, v view, rawURL string) {

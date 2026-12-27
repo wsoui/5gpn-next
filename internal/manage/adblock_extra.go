@@ -54,6 +54,13 @@ func (m *Manager) adBlockExtrasLocked() []AdBlockExtraStatus {
 		}
 		out = append(out, st)
 	}
+	if len(m.Cfg.AdBlock.RedfruitExtras) > 0 {
+		st := AdBlockExtraStatus{AdBlockExtra: config.AdBlockExtra{Key: "redfruit", Name: "红果去广告", Desc: "GitHub 红果去广告规则集合"}, Enabled: m.Cfg.AdBlock.RedfruitEnabled}
+		if st.Enabled && m.Policy != nil {
+			st.Domains = m.Policy.DomainSetLen("ad-block-redfruit")
+		}
+		out = append(out, st)
+	}
 	return out
 }
 
@@ -81,7 +88,7 @@ func (m *Manager) AddAdBlockExtra(rawURL string) (string, error) {
 	sum := sha256.Sum256([]byte(rawURL))
 	key := fmt.Sprintf("custom-%x", sum[:8])
 	m.mu.Lock()
-	for _, x := range m.Cfg.AdBlock.CustomExtras {
+	for _, x := range append(append(append([]config.CustomAdBlockExtra(nil), m.Cfg.AdBlock.CustomExtras...), m.Cfg.AdBlock.RedfruitExtras...), m.Cfg.AdBlock.MergedExtras...) {
 		if x.URL == rawURL {
 			m.mu.Unlock()
 			return "这个规则链接已经导入", nil
@@ -100,7 +107,7 @@ func (m *Manager) AddAdBlockExtra(rawURL string) (string, error) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for _, x := range m.Cfg.AdBlock.CustomExtras {
+	for _, x := range append(append(append([]config.CustomAdBlockExtra(nil), m.Cfg.AdBlock.CustomExtras...), m.Cfg.AdBlock.RedfruitExtras...), m.Cfg.AdBlock.MergedExtras...) {
 		if x.URL == rawURL {
 			return "这个规则链接已经导入", nil
 		}
@@ -112,9 +119,19 @@ func (m *Manager) AddAdBlockExtra(rawURL string) (string, error) {
 	if strings.HasSuffix(rawURL, "/abclq/home-dns-adblock/main/dist/domains.txt") {
 		label = "红果去广告"
 	}
-	m.Cfg.AdBlock.CustomExtras = append(m.Cfg.AdBlock.CustomExtras, config.CustomAdBlockExtra{Key: key, Name: label, URL: rawURL, Enabled: false})
+	entry := config.CustomAdBlockExtra{Key: key, Name: label, URL: rawURL}
+	if strings.Contains(rawURL, "/abclq/home-dns-adblock/") {
+		m.Cfg.AdBlock.RedfruitExtras = append(m.Cfg.AdBlock.RedfruitExtras, entry)
+		m.Cfg.AdBlock.RedfruitEnabled = true
+	} else {
+		entry.Enabled = false
+		m.Cfg.AdBlock.CustomExtras = append(m.Cfg.AdBlock.CustomExtras, entry)
+	}
 	if err := m.saveAndReloadLocked(); err != nil {
 		return "", err
+	}
+	if strings.Contains(rawURL, "/abclq/home-dns-adblock/") {
+		return "已导入「" + label + "」，归入红果去广告", nil
 	}
 	return "已导入「" + label + "」，当前为关闭状态", nil
 }
@@ -131,10 +148,37 @@ func ruleSetUpdated(name string) int64 {
 
 // SetAdBlockExtra 开启或关闭一个附加列表。列表在加锁前下载：热重载只读缓存。
 func (m *Manager) SetAdBlockExtra(key string, on bool) (string, error) {
+	if key == "redfruit" {
+		m.mu.RLock()
+		sources := append([]config.CustomAdBlockExtra(nil), m.Cfg.AdBlock.RedfruitExtras...)
+		m.mu.RUnlock()
+		if on && m.FetchRuleSet != nil {
+			for _, src := range sources {
+				ctx, cancel := context.WithTimeout(context.Background(), adListFetchTimeout)
+				err := m.FetchRuleSet(ctx, config.AdBlockExtraRuleSet(src.Key), src.URL)
+				cancel()
+				if err != nil {
+					return "", fmt.Errorf("%s 列表下载失败，未开启：%w", src.Name, err)
+				}
+			}
+		}
+		m.mu.Lock()
+		m.Cfg.AdBlock.RedfruitEnabled = on
+		err := m.saveAndReloadLocked()
+		m.mu.Unlock()
+		if err != nil {
+			return "", err
+		}
+		if on {
+			return "已开启红果去广告", nil
+		}
+		return "已关闭红果去广告", nil
+	}
 	x, ok := config.AdBlockExtraByKey(key)
 	if !ok {
 		m.mu.RLock()
-		for _, custom := range m.Cfg.AdBlock.CustomExtras {
+		allCustom := append(append([]config.CustomAdBlockExtra(nil), m.Cfg.AdBlock.CustomExtras...), m.Cfg.AdBlock.MergedExtras...)
+		for _, custom := range allCustom {
 			if custom.Key == key {
 				x = config.AdBlockExtra{Key: custom.Key, Name: custom.Name, URL: custom.URL}
 				ok = true

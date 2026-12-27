@@ -119,7 +119,7 @@ func TestAddHomeDNSAdblockUsesFriendlyName(t *testing.T) {
 	if _, err := m.AddAdBlockExtra("https://raw.githubusercontent.com/abclq/home-dns-adblock/main/dist/domains.txt"); err != nil {
 		t.Fatal(err)
 	}
-	if got := cfg.AdBlock.CustomExtras[0].Name; got != "红果去广告" {
-		t.Fatalf("custom rule name = %q", got)
+	if len(cfg.AdBlock.RedfruitExtras) != 1 || cfg.AdBlock.RedfruitExtras[0].Name != "红果去广告" || !cfg.AdBlock.RedfruitEnabled {
+		t.Fatalf("redfruit rule not categorized/enabled: %+v", cfg.AdBlock.RedfruitExtras)
 	}
 }
